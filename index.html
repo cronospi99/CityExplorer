@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#241154" />
+    <meta
+      name="description"
+      content="City Explorer — a 3D low-poly city where English learners practise directions, places, prepositions and grammar."
+    />
+    <title>City Explorer — 3D English City Quest</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Nunito:wght@600;800;900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+      <canvas id="confetti"></canvas>
+
+      <!-- ===================== LOADING ===================== -->
+      <div class="screen" id="loadScreen">
+        <div class="sky-rays"></div>
+        <div class="title-wrap">
+          <div class="game-title">CITY <span class="accent">EXPLORER</span></div>
+          <div class="subtitle">Building the city…</div>
+          <div class="loadbar"><i id="loadFill"></i></div>
+        </div>
+      </div>
+
+      <!-- ===================== MAIN MENU ===================== -->
+      <div class="screen hidden" id="menuScreen">
+        <div class="sky-rays"></div>
+        <div class="title-wrap">
+          <div class="game-title">CITY <span class="accent">EXPLORER</span></div>
+          <div class="subtitle">⚡ DIRECTIONS • PLACES • PREPOSITIONS • GRAMMAR ⚡</div>
+        </div>
+        <div class="menu-buttons">
+          <button class="btn gold" id="btnPlay">▶ Play</button>
+          <button class="btn purple hidden" id="btnContinue">⏩ Continue</button>
+          <button class="btn" id="btnHow">❓ How to play</button>
+          <button class="btn purple" id="btnVocabMenu">📚 Vocabulary book</button>
+          <button class="btn ghost" id="btnReportMenu">📊 Progress report</button>
+          <button class="btn ghost" id="btnSettings">⚙️ Settings</button>
+        </div>
+        <div class="credit">
+          there is / there are • some / any / no • much / many / a lot of • a / an • prepositions of place
+        </div>
+      </div>
+
+      <!-- ===================== HUD ===================== -->
+      <div id="hud">
+        <div class="hud-top">
+          <div class="hud-left">
+            <div class="badge">
+              <span class="big" id="scoreTxt">0 XP</span>
+              <div>
+                <div class="lvl-label">LEVEL <span id="lvlTxt">1</span></div>
+                <div class="xpbar"><i id="xpFill"></i></div>
+              </div>
+            </div>
+            <div class="badge small-badge">
+              🏙️ Places found: <span id="placesTxt" class="gold-txt">0/0</span>
+            </div>
+          </div>
+          <div class="hud-right">
+            <canvas id="minimap" width="200" height="176"></canvas>
+            <div class="hud-btns">
+              <button class="hud-btn gold" id="btnMissions">🎯 Missions</button>
+              <button class="hud-btn" id="btnVocab">📚 Vocab</button>
+              <button class="hud-btn" id="btnReport">📊 Report</button>
+              <button class="hud-btn" id="btnMenu">🏠 Menu</button>
+            </div>
+          </div>
+        </div>
+        <div id="missionTicker">🎯 <b>Mission:</b> <span id="tickerTxt">Explore the city!</span></div>
+        <div id="talkHint">💬 Press <b>E</b> to talk</div>
+        <div id="toast">
+          <div class="t-emoji" id="toastEmoji">🥖</div>
+          <div class="t-title" id="toastTitle">You found the Bakery!</div>
+          <div class="t-sub" id="toastSub">There is a bakery on Main Street.</div>
+        </div>
+        <button id="resumePill">💬 Continue the conversation</button>
+      </div>
+
+      <!-- ===================== TOUCH ===================== -->
+      <div id="touchZone"></div>
+      <div id="stick"><div id="stickKnob"></div></div>
+      <button id="actBtn">E</button>
+
+      <!-- ===================== DIALOG ===================== -->
+      <div id="dialog">
+        <div class="bubble">
+          <div class="npc-row">
+            <div class="npc-face" id="dNpcFace">🧑</div>
+            <div>
+              <div class="npc-name" id="dNpcName">Citizen</div>
+              <div class="npc-role" id="dNpcRole">Lost tourist</div>
+            </div>
+            <div class="npc-tag" id="dTag">directions</div>
+          </div>
+          <div class="q-text" id="dQuestion">…</div>
+          <div class="choices" id="dChoices"></div>
+          <div class="explain" id="dExplain"></div>
+          <div class="dialog-foot">
+            <div class="foot-left">
+              <button class="btn mini back" id="dBack">⬅ Go back</button>
+              <button class="btn mini map" id="dMap">🗺️ Check the map</button>
+            </div>
+            <div class="foot-right">
+              <button class="btn mini hint" id="dHint">💡 Hint (−50 XP)</button>
+              <button class="btn mini next" id="dNext" hidden>Continue ✔</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===================== VICTORY ===================== -->
+      <div id="victory">
+        <div class="v-rays"></div>
+        <div class="v-card">
+          <div class="v-num">#1</div>
+          <div class="v-main">VICTORY ROYALE</div>
+          <div class="v-sub" id="vSub">CORRECT ANSWER!</div>
+          <div class="v-xp" id="vXp">+100 XP</div>
+        </div>
+      </div>
+
+      <!-- ===================== MODALS ===================== -->
+      <div class="modal" id="vocabModal">
+        <div class="panel">
+          <h2>📚 Vocabulary Book</h2>
+          <button class="acc-btn" data-acc="accPlaces">🏙️ Places in the city <span class="arr">▼</span></button>
+          <div class="acc-body" id="accPlaces"><div class="chipgrid" id="placesGrid"></div></div>
+          <button class="acc-btn" data-acc="accDirs">🧭 Giving directions <span class="arr">▼</span></button>
+          <div class="acc-body" id="accDirs"><div class="chipgrid" id="dirGrid"></div></div>
+          <button class="acc-btn" data-acc="accPreps">📍 Prepositions of place <span class="arr">▼</span></button>
+          <div class="acc-body" id="accPreps"><div class="chipgrid" id="prepGrid"></div></div>
+          <button class="acc-btn" data-acc="accGram">✏️ Grammar drop zone <span class="arr">▼</span></button>
+          <div class="acc-body" id="accGram"><div id="gramList"></div></div>
+          <div class="close-row"><button class="btn small gold" data-close="vocabModal">Got it! ✔</button></div>
+        </div>
+      </div>
+
+      <div class="modal" id="howModal">
+        <div class="panel">
+          <h2>❓ How to play</h2>
+          <div class="gram">🚶 <b>Move</b> with <b>W A S D</b> or the <b>arrow keys</b>. On a phone, drag anywhere on the left of the screen. Hold <b>Shift</b> to run.</div>
+          <div class="gram">🚸 You can only walk on the <b>pavement</b> — cross the street at the <b>crosswalks</b> on the corners!</div>
+          <div class="gram">🚦 Watch the <b>traffic lights</b> — the cars and buses stop on red, just like real life.</div>
+          <div class="gram">🏙️ Walk close to a shop's door to <b>discover</b> it (no XP for that — XP is only for correct answers!).</div>
+          <div class="gram">💬 Each citizen with a ❓ has <b>one special question</b>. It never changes, so you can go and check the map and come back! Press <b>E</b> to talk.</div>
+          <div class="gram">🗺️ Inside a conversation, press <b>Check the map</b> to minimise the bubble and walk around — then tap the gold pill to continue where you were.</div>
+          <div class="gram">💡 Stuck? Press <b>Hint</b> — it marks the place with a ⭐, but the answer is worth 50 XP instead of 100.</div>
+          <div class="gram">✅ Correct answer = <b>VICTORY ROYALE</b>! 🎯 Complete all missions to become the <b>City Champion</b> 🏆</div>
+          <div class="close-row"><button class="btn small gold" data-close="howModal">Let's go! 🚀</button></div>
+        </div>
+      </div>
+
+      <div class="modal" id="missionModal">
+        <div class="panel">
+          <h2>🎯 Missions</h2>
+          <div id="missionList"></div>
+          <div class="close-row"><button class="btn small gold" data-close="missionModal">Back to the city 🏙️</button></div>
+        </div>
+      </div>
+
+      <div class="modal" id="reportModal">
+        <div class="panel">
+          <h2>📊 Progress report</h2>
+          <p class="panel-lead">
+            For the student and the teacher: accuracy per language point, based on every answer given
+            in this city. First-try accuracy is the number that matters.
+          </p>
+          <div id="reportBody"></div>
+          <div class="close-row">
+            <button class="btn small ghost" id="btnResetProgress">🗑️ Reset progress</button>
+            <button class="btn small purple" id="btnExportReport">⬇️ Export CSV</button>
+            <button class="btn small gold" data-close="reportModal">Close ✔</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal" id="settingsModal">
+        <div class="panel">
+          <h2>⚙️ Settings</h2>
+          <div class="setting-row">
+            <span>Graphics quality</span>
+            <div class="seg" id="qualitySeg">
+              <button data-q="low">Low</button>
+              <button data-q="medium">Medium</button>
+              <button data-q="high" class="on">High</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>Sound</span>
+            <div class="seg" id="soundSeg">
+              <button data-s="on" class="on">On</button>
+              <button data-s="off">Off</button>
+            </div>
+          </div>
+          <div class="gram">
+            Low quality turns shadows off and halves the resolution — use it on older classroom
+            laptops and tablets.
+          </div>
+          <div class="close-row"><button class="btn small gold" data-close="settingsModal">Done ✔</button></div>
+        </div>
+      </div>
+    </div>
+
+    <noscript>
+      <p style="color: #fff; font-family: sans-serif; padding: 24px">
+        City Explorer needs JavaScript and WebGL to run.
+      </p>
+    </noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

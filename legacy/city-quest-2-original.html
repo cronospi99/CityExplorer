@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>CITY QUEST 2 — English Directions Battle</title>
+<link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --purple:#3a1d7a; --purple-d:#241154; --cyan:#19d3ff; --gold:#ffc94d; --gold-d:#ff9d00;
+  --pink:#ff4fd8; --green:#58c14a; --ink:#1a103f; --paper:#ffffff;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Nunito',sans-serif;background:#241154}
+button{font-family:'Nunito',sans-serif;cursor:pointer;border:none}
+
+#game{position:absolute;inset:0;display:block;background:#6abe4f}
+
+/* ============ SCREENS ============ */
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:linear-gradient(180deg,#2b6fd8 0%,#7a3df0 55%,#ff4fd8 130%);z-index:60;overflow:hidden}
+.screen.hidden{display:none}
+.sky-rays{position:absolute;inset:-50%;background:repeating-conic-gradient(from 0deg,rgba(255,255,255,.10) 0deg 8deg,transparent 8deg 22deg);
+  animation:spin 40s linear infinite;pointer-events:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.title-wrap{position:relative;text-align:center;z-index:2;padding:0 16px}
+.game-title{font-family:'Luckiest Guy',cursive;font-size:clamp(46px,9vw,104px);line-height:.95;color:#fff;
+  text-shadow:0 4px 0 #5a2bb8,0 8px 0 #37176e,0 14px 24px rgba(0,0,0,.35);letter-spacing:2px;
+  -webkit-text-stroke:2px #2a1160;transform:rotate(-2deg)}
+.game-title .accent{color:var(--gold);-webkit-text-stroke:2px #7a4a00}
+.subtitle{font-weight:900;color:#fff;font-size:clamp(14px,2.4vw,22px);letter-spacing:1px;margin-top:10px;
+  text-shadow:0 2px 6px rgba(0,0,0,.4)}
+.menu-buttons{display:flex;flex-direction:column;gap:14px;margin-top:34px;z-index:2;width:min(340px,86vw)}
+.btn{position:relative;font-weight:900;font-size:19px;letter-spacing:1px;text-transform:uppercase;color:#fff;
+  padding:15px 26px;border-radius:12px;border-bottom:5px solid rgba(0,0,0,.35);
+  background:linear-gradient(180deg,#28e0ff,#0d9fe0);box-shadow:0 8px 18px rgba(0,0,0,.3);
+  transition:transform .08s, filter .12s}
+.btn:hover{filter:brightness(1.12)}
+.btn:active{transform:translateY(3px);border-bottom-width:2px}
+.btn.gold{background:linear-gradient(180deg,#ffe27a,#ff9d00);color:#4a2c00;text-shadow:0 1px 0 #ffe9ad}
+.btn.purple{background:linear-gradient(180deg,#a06bff,#5b2bd0)}
+.btn.ghost{background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.5);border-bottom:5px solid rgba(0,0,0,.25)}
+.btn.small{font-size:14px;padding:9px 16px;border-radius:10px}
+.credit{position:absolute;bottom:14px;font-weight:800;color:rgba(255,255,255,.75);font-size:12px;z-index:2;text-align:center;width:100%}
+.bus-float{position:absolute;top:9%;left:-220px;font-size:64px;filter:drop-shadow(0 10px 12px rgba(0,0,0,.3));
+  animation:busfly 18s linear infinite;z-index:1}
+@keyframes busfly{to{transform:translateX(calc(100vw + 460px))}}
+
+/* ============ HUD ============ */
+#hud{position:absolute;inset:0;pointer-events:none;z-index:20;display:none}
+#hud.on{display:block}
+.hud-top{position:absolute;top:10px;left:10px;right:10px;display:flex;align-items:flex-start;gap:10px;justify-content:space-between}
+.hud-left{display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+.badge{background:rgba(20,10,50,.82);border:2px solid rgba(255,255,255,.25);border-radius:12px;color:#fff;
+  padding:8px 14px;font-weight:900;display:flex;align-items:center;gap:10px;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.badge .big{font-family:'Luckiest Guy',cursive;font-size:20px;color:var(--gold);letter-spacing:1px}
+.xpbar{width:190px;height:12px;background:rgba(255,255,255,.18);border-radius:8px;overflow:hidden;border:1px solid rgba(255,255,255,.35)}
+.xpbar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#19d3ff,#a06bff);transition:width .4s;border-radius:8px}
+.hud-right{display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:auto}
+#minimap{width:176px;height:150px;border-radius:12px;border:3px solid rgba(255,255,255,.6);
+  box-shadow:0 4px 14px rgba(0,0,0,.35);background:#4b8f3a}
+.hud-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.hud-btn{pointer-events:auto;background:rgba(20,10,50,.85);color:#fff;font-weight:900;font-size:13px;
+  padding:9px 13px;border-radius:10px;border:2px solid rgba(255,255,255,.3);letter-spacing:.5px;
+  border-bottom:4px solid rgba(0,0,0,.4)}
+.hud-btn:active{transform:translateY(2px);border-bottom-width:2px}
+.hud-btn.gold{background:linear-gradient(180deg,#ffe27a,#ff9d00);color:#4a2c00;border-color:#fff3c9}
+#missionTicker{position:absolute;top:76px;left:10px;background:rgba(20,10,50,.75);color:#fff;border-radius:10px;
+  border-left:5px solid var(--gold);padding:8px 12px;font-weight:800;font-size:13px;max-width:270px;pointer-events:none}
+#missionTicker b{color:var(--gold)}
+#talkHint{position:absolute;left:50%;bottom:150px;transform:translateX(-50%);display:none;pointer-events:none;
+  background:rgba(20,10,50,.9);color:#fff;font-weight:900;padding:10px 18px;border-radius:999px;
+  border:2px solid var(--cyan);box-shadow:0 0 18px rgba(25,211,255,.55);font-size:15px;animation:bob 1s ease-in-out infinite}
+@keyframes bob{50%{transform:translateX(-50%) translateY(-6px)}}
+#toast{position:absolute;top:16%;left:50%;transform:translateX(-50%) scale(.8);opacity:0;pointer-events:none;
+  background:linear-gradient(180deg,#fff,#e8ecff);border:3px solid var(--purple);border-radius:16px;padding:12px 22px;
+  text-align:center;box-shadow:0 12px 30px rgba(0,0,0,.35);transition:all .3s;max-width:88vw}
+#toast.show{opacity:1;transform:translateX(-50%) scale(1)}
+#toast .t-emoji{font-size:34px}
+#toast .t-title{font-family:'Luckiest Guy',cursive;color:var(--purple);font-size:20px;letter-spacing:1px}
+#toast .t-sub{font-weight:800;color:#3c3c66;font-size:13px}
+/* resume-conversation pill (dialog minimized) */
+#resumePill{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:none;pointer-events:auto;
+  background:linear-gradient(180deg,#ffe27a,#ff9d00);color:#4a2c00;font-weight:900;font-size:15px;
+  padding:12px 22px;border-radius:999px;border:3px solid #fff;box-shadow:0 8px 22px rgba(0,0,0,.4);
+  animation:bob2 1.2s ease-in-out infinite;z-index:26}
+@keyframes bob2{50%{transform:translateX(-50%) translateY(-5px)}}
+
+/* ============ TOUCH ============ */
+#touch{position:absolute;inset:0;pointer-events:none;z-index:25;display:none}
+#touch.on{display:block}
+#dpad{position:absolute;left:16px;bottom:18px;width:150px;height:150px;pointer-events:auto}
+.dp{position:absolute;width:50px;height:50px;background:rgba(20,10,50,.75);border:2px solid rgba(255,255,255,.4);
+  border-radius:12px;color:#fff;font-size:20px;font-weight:900;display:flex;align-items:center;justify-content:center;user-select:none}
+.dp:active{background:rgba(25,211,255,.6)}
+#dpU{left:50px;top:0}#dpD{left:50px;bottom:0}#dpL{left:0;top:50px}#dpR{right:0;top:50px}
+#actBtn{position:absolute;right:20px;bottom:34px;width:74px;height:74px;border-radius:50%;pointer-events:auto;
+  background:linear-gradient(180deg,#ffe27a,#ff9d00);border:3px solid #fff;color:#4a2c00;
+  font-family:'Luckiest Guy',cursive;font-size:24px;box-shadow:0 8px 20px rgba(0,0,0,.4)}
+#actBtn:active{transform:scale(.92)}
+
+/* ============ DIALOG ============ */
+#dialog{position:absolute;inset:0;z-index:40;display:none;align-items:flex-end;justify-content:center;
+  background:radial-gradient(ellipse at center,rgba(20,10,50,.15),rgba(20,10,50,.55));pointer-events:auto}
+#dialog.on{display:flex}
+.bubble{position:relative;width:min(700px,94vw);margin-bottom:min(7vh,60px);background:#fff;border-radius:22px;
+  border:4px solid var(--purple);box-shadow:0 18px 50px rgba(0,0,0,.45);padding:18px 20px 16px;
+  animation:pop .22s cubic-bezier(.2,1.6,.4,1);max-height:82vh;overflow:auto}
+@keyframes pop{from{transform:scale(.7);opacity:0}}
+.bubble:after{content:"";position:absolute;top:-26px;left:60px;border:14px solid transparent;border-bottom-color:var(--purple)}
+.npc-row{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.npc-face{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:30px;background:linear-gradient(180deg,#ffe7c2,#ffc98a);border:3px solid var(--purple);flex:none}
+.npc-name{font-family:'Luckiest Guy',cursive;font-size:20px;color:var(--purple);letter-spacing:1px}
+.npc-role{font-weight:800;font-size:12px;color:#7b6bb0;text-transform:uppercase;letter-spacing:1px}
+.q-text{font-weight:900;font-size:clamp(15px,2.4vw,19px);color:var(--ink);margin:6px 0 14px;line-height:1.35}
+.q-text .hl{color:#c026d3}
+.choices{display:flex;flex-direction:column;gap:9px}
+.choice{text-align:left;font-weight:800;font-size:clamp(13px,2vw,15.5px);color:var(--ink);background:#f1f0fb;
+  border:2.5px solid #d9d4f2;border-radius:12px;padding:11px 14px;transition:all .12s;line-height:1.3}
+.choice:hover{background:#e6f7ff;border-color:var(--cyan);transform:translateX(4px)}
+.choice.correct{background:#e3ffe3;border-color:#31c04f;color:#0c5c22}
+.choice.wrong{background:#ffe3e6;border-color:#ff5468;color:#8f1020;animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.dialog-foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:8px;flex-wrap:wrap}
+.foot-left,.foot-right{display:flex;gap:8px;flex-wrap:wrap}
+.explain{display:none;margin-top:12px;background:#fff7dd;border:2px dashed var(--gold-d);border-radius:12px;
+  padding:10px 14px;font-weight:800;color:#6b4a00;font-size:13.5px;line-height:1.4}
+.explain.on{display:block}
+.explain.hintbox{background:#e8f8ff;border-color:#19a8d8;color:#0a4a66}
+.btn.mini{font-size:13px;padding:9px 14px;border-radius:10px;text-transform:none;letter-spacing:.3px}
+.btn.hint{background:linear-gradient(180deg,#7ee3ff,#19a8d8);color:#053a4f;text-shadow:none}
+.btn.map{background:linear-gradient(180deg,#b7ff8a,#4fae3c);color:#123a08;text-shadow:none}
+.btn.back{background:#f1edff;color:#5b2bd0;border:2px solid #b9a8f0;border-bottom:5px solid #b9a8f0}
+.btn.next{background:linear-gradient(180deg,#a06bff,#5b2bd0)}
+
+/* ============ VICTORY ============ */
+#victory{position:absolute;inset:0;z-index:50;display:none;align-items:center;justify-content:center;pointer-events:none;overflow:hidden}
+#victory.on{display:flex}
+.v-rays{position:absolute;inset:-60%;background:repeating-conic-gradient(from 0deg,rgba(255,210,80,.35) 0deg 10deg,transparent 10deg 24deg);
+  animation:spin 14s linear infinite}
+.v-card{position:relative;text-align:center;animation:vpop .45s cubic-bezier(.2,1.7,.4,1)}
+@keyframes vpop{from{transform:scale(.3) rotate(-6deg);opacity:0}}
+.v-num{font-family:'Luckiest Guy',cursive;font-size:clamp(22px,4vw,34px);color:#fff;letter-spacing:2px;
+  text-shadow:0 3px 0 #b06e00,0 6px 16px rgba(0,0,0,.4)}
+.v-main{font-family:'Luckiest Guy',cursive;font-size:clamp(44px,9vw,96px);letter-spacing:3px;line-height:1;
+  background:linear-gradient(180deg,#fff7d1 15%,#ffd447 45%,#ff9d00 80%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 4px 0 #8a5400) drop-shadow(0 10px 22px rgba(0,0,0,.45))}
+.v-sub{margin-top:8px;font-weight:900;color:#fff;font-size:clamp(15px,2.6vw,22px);letter-spacing:1px;
+  text-shadow:0 2px 8px rgba(0,0,0,.5)}
+.v-xp{display:inline-block;margin-top:12px;background:rgba(20,10,50,.85);border:2px solid var(--gold);
+  color:var(--gold);font-weight:900;padding:8px 20px;border-radius:999px;font-size:16px}
+#confetti{position:absolute;inset:0;pointer-events:none;z-index:55}
+
+/* ============ MODALS + ACCORDION ============ */
+.modal{position:absolute;inset:0;z-index:45;display:none;align-items:center;justify-content:center;
+  background:rgba(15,8,40,.7);pointer-events:auto}
+.modal.on{display:flex}
+.panel{width:min(760px,94vw);max-height:86vh;overflow:auto;background:linear-gradient(180deg,#fdfcff,#eef0ff);
+  border-radius:20px;border:4px solid var(--purple);box-shadow:0 20px 60px rgba(0,0,0,.5);padding:20px 22px}
+.panel h2{font-family:'Luckiest Guy',cursive;color:var(--purple);font-size:26px;letter-spacing:1px;margin-bottom:12px}
+.acc-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;
+  background:linear-gradient(180deg,#a06bff,#5b2bd0);color:#fff;font-weight:900;font-size:16px;letter-spacing:.5px;
+  padding:13px 18px;border-radius:12px;border-bottom:5px solid rgba(0,0,0,.35);text-align:left}
+.acc-btn:active{transform:translateY(2px);border-bottom-width:3px}
+.acc-btn .arr{transition:transform .2s;font-size:14px}
+.acc-btn.open{background:linear-gradient(180deg,#ffe27a,#ff9d00);color:#4a2c00}
+.acc-btn.open .arr{transform:rotate(180deg)}
+.acc-body{display:none;padding:12px 4px 4px;animation:pop .18s}
+.acc-body.open{display:block}
+.chipgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.chip{background:#fff;border:2px solid #ddd6f6;border-radius:10px;padding:8px 10px;font-weight:800;font-size:13px;
+  color:var(--ink);display:flex;align-items:center;gap:8px}
+.chip span{font-size:18px}
+.gram{background:#fff;border-left:5px solid var(--cyan);border-radius:10px;padding:10px 14px;margin-bottom:8px;
+  font-weight:700;font-size:13.5px;color:#2c2c55;line-height:1.45}
+.gram b{color:#c026d3}
+.panel .close-row{display:flex;justify-content:flex-end;margin-top:16px;gap:10px}
+.m-item{display:flex;align-items:center;gap:12px;background:#fff;border:2px solid #ddd6f6;border-radius:12px;
+  padding:10px 14px;margin-bottom:8px;font-weight:800;color:var(--ink)}
+.m-item.done{border-color:#31c04f;background:#eeffee}
+.m-item .mk{font-size:22px}
+.m-item .bar{flex:1;height:9px;background:#e8e6f7;border-radius:6px;overflow:hidden}
+.m-item .bar i{display:block;height:100%;background:linear-gradient(90deg,#19d3ff,#a06bff)}
+.m-item .cnt{font-size:12px;color:#7b6bb0;white-space:nowrap}
+
+@media (max-width:640px){
+  #minimap{width:124px;height:106px}
+  .xpbar{width:130px}
+  #missionTicker{max-width:200px;font-size:11.5px;top:70px}
+}
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+<canvas id="confetti"></canvas>
+
+<!-- ===== MAIN MENU ===== -->
+<div class="screen" id="menuScreen">
+  <div class="sky-rays"></div>
+  <div class="bus-float">🎈🚌</div>
+  <div class="title-wrap">
+    <div class="game-title">CITY <span class="accent">QUEST 2</span></div>
+    <div class="subtitle">⚡ DIRECTIONS • PLACES • PREPOSITIONS ⚡</div>
+  </div>
+  <div class="menu-buttons">
+    <button class="btn gold" id="btnPlay">▶ Play</button>
+    <button class="btn" id="btnHow">❓ How to play</button>
+    <button class="btn purple" id="btnVocabMenu">📚 Vocabulary book</button>
+  </div>
+  <div class="credit">Grammar drop zone: there is / there are • some / any / no • much / many / a lot of • a / an • prepositions of place</div>
+</div>
+
+<!-- ===== HUD ===== -->
+<div id="hud">
+  <div class="hud-top">
+    <div class="hud-left">
+      <div class="badge"><span class="big" id="scoreTxt">0 XP</span>
+        <div><div style="font-size:11px;letter-spacing:1px">LEVEL <span id="lvlTxt">1</span></div>
+        <div class="xpbar"><i id="xpFill"></i></div></div>
+      </div>
+      <div class="badge" style="font-size:13px">🏙️ Places found: <span id="placesTxt" style="color:var(--gold)">0/0</span></div>
+    </div>
+    <div class="hud-right">
+      <canvas id="minimap" width="176" height="150"></canvas>
+      <div class="hud-btns">
+        <button class="hud-btn gold" id="btnMissions">🎯 Missions</button>
+        <button class="hud-btn" id="btnVocab">📚 Vocab</button>
+        <button class="hud-btn" id="btnMenu">🏠 Main menu</button>
+      </div>
+    </div>
+  </div>
+  <div id="missionTicker">🎯 <b>Mission:</b> <span id="tickerTxt">Explore the city!</span></div>
+  <div id="talkHint">💬 Press <b>E</b> to talk</div>
+  <div id="toast"><div class="t-emoji" id="toastEmoji">🥖</div><div class="t-title" id="toastTitle">You found the Bakery!</div><div class="t-sub" id="toastSub">There is a bakery on Main Street.</div></div>
+  <button id="resumePill">💬 Continue the conversation</button>
+</div>
+
+<!-- ===== TOUCH ===== -->
+<div id="touch">
+  <div id="dpad">
+    <div class="dp" id="dpU">▲</div><div class="dp" id="dpL">◀</div>
+    <div class="dp" id="dpR">▶</div><div class="dp" id="dpD">▼</div>
+  </div>
+  <button id="actBtn">E</button>
+</div>
+
+<!-- ===== DIALOG ===== -->
+<div id="dialog">
+  <div class="bubble">
+    <div class="npc-row">
+      <div class="npc-face" id="dNpcFace">🧑</div>
+      <div><div class="npc-name" id="dNpcName">Citizen</div><div class="npc-role" id="dNpcRole">Lost tourist</div></div>
+    </div>
+    <div class="q-text" id="dQuestion">...</div>
+    <div class="choices" id="dChoices"></div>
+    <div class="explain" id="dExplain"></div>
+    <div class="dialog-foot">
+      <div class="foot-left">
+        <button class="btn mini back" id="dBack">⬅ Go back</button>
+        <button class="btn mini map" id="dMap">🗺️ Check the map</button>
+      </div>
+      <div class="foot-right">
+        <button class="btn mini hint" id="dHint">💡 Hint (−50 XP)</button>
+        <button class="btn mini next" id="dNext" style="display:none">Continue ✔</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== VICTORY ===== -->
+<div id="victory">
+  <div class="v-rays"></div>
+  <div class="v-card">
+    <div class="v-num">#1</div>
+    <div class="v-main">VICTORY ROYALE</div>
+    <div class="v-sub" id="vSub">CORRECT ANSWER!</div>
+    <div class="v-xp" id="vXp">+100 XP</div>
+  </div>
+</div>
+
+<!-- ===== MODALS ===== -->
+<div class="modal" id="vocabModal"><div class="panel">
+  <h2>📚 Vocabulary Book</h2>
+  <button class="acc-btn" data-acc="accPlaces">🏙️ Places in the city <span class="arr">▼</span></button>
+  <div class="acc-body" id="accPlaces"><div class="chipgrid" id="placesGrid"></div></div>
+  <button class="acc-btn" data-acc="accDirs">🧭 Giving directions <span class="arr">▼</span></button>
+  <div class="acc-body" id="accDirs"><div class="chipgrid" id="dirGrid"></div></div>
+  <button class="acc-btn" data-acc="accPreps">📍 Prepositions of place <span class="arr">▼</span></button>
+  <div class="acc-body" id="accPreps"><div class="chipgrid" id="prepGrid"></div></div>
+  <button class="acc-btn" data-acc="accGram">✏️ Grammar drop zone <span class="arr">▼</span></button>
+  <div class="acc-body" id="accGram"><div id="gramList"></div></div>
+  <div class="close-row"><button class="btn small gold" data-close="vocabModal">Got it! ✔</button></div>
+</div></div>
+
+<div class="modal" id="howModal"><div class="panel">
+  <h2>❓ How to play</h2>
+  <div class="gram">🚶 <b>Move</b> with <b>W A S D</b> or the <b>arrow keys</b> (on phones, use the D-pad). You can only walk on the <b>sidewalk</b> — cross the street at the <b>crosswalks</b> on the corners! 🚸</div>
+  <div class="gram">🚦 Watch the <b>traffic lights</b> — the cars and buses stop on red, just like real life.</div>
+  <div class="gram">🏙️ Walk close to a shop's door to <b>discover</b> it (no XP for that — XP is only for correct answers!).</div>
+  <div class="gram">💬 Each citizen with a ❓ has <b>one special question</b> for you. It never changes, so you can go and check the map and come back! Press <b>E</b> to talk.</div>
+  <div class="gram">🗺️ Inside a conversation, press <b>Check the map</b> to minimize the bubble and walk around — then tap the gold pill to continue exactly where you were.</div>
+  <div class="gram">💡 Stuck? Press <b>Hint</b> — it marks the place with a ⭐ on your minimap, but the answer is worth 50 XP instead of 100.</div>
+  <div class="gram">✅ Correct answer = <b>VICTORY ROYALE</b>! 🎯 Complete all missions to become the <b>City Champion</b> 🏆</div>
+  <div class="close-row"><button class="btn small gold" data-close="howModal">Let's go! 🚀</button></div>
+</div></div>
+
+<div class="modal" id="missionModal"><div class="panel">
+  <h2>🎯 Missions</h2>
+  <div id="missionList"></div>
+  <div class="close-row"><button class="btn small gold" data-close="missionModal">Back to the city 🏙️</button></div>
+</div></div>
+
+<script>
+/* ================================================================
+   CITY QUEST 2 — EFL game: places, directions & prepositions
+   XP only for correct answers • fixed quests per NPC • sidewalk-only
+   movement • traffic lights • hint & map buttons
+   ================================================================ */
+"use strict";
+/* ---------------- GRID ---------------- */
+const T=48, GW=44, GH=39;
+const HROADS=[ {rows:[5,6],  name:"Main Street"},
+               {rows:[14,15],name:"Oak Street"},
+               {rows:[23,24],name:"River Road"},
+               {rows:[32,33],name:"Market Street"} ];
+const VROADS=[ {cols:[5,6],  name:"1st Avenue"},
+               {cols:[18,19],name:"Victory Avenue"},
+               {cols:[31,32],name:"Llama Boulevard"} ];
+const hRowSet=new Set(HROADS.flatMap(r=>r.rows));
+const vColSet=new Set(VROADS.flatMap(r=>r.cols));
+const isRoad=(tx,ty)=>hRowSet.has(ty)||vColSet.has(tx);
+const isRoadN=(tx,ty)=>tx>=0&&ty>=0&&tx<GW&&ty<GH&&isRoad(tx,ty);
+const isSidewalk=(tx,ty)=>{ if(tx<0||ty<0||tx>=GW||ty>=GH||isRoad(tx,ty))return false;
+  return isRoadN(tx-1,ty)||isRoadN(tx+1,ty)||isRoadN(tx,ty-1)||isRoadN(tx,ty+1); };
+
+/* seeded RNG so every NPC keeps the SAME quest, even after reloading */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);
+  t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---------------- BUILDINGS (55 named places) ----------------
+   face:'down' → door at the bottom | face:'up' → door at the top   */
+const BLOCK_BOUNDS=[ {x0:0,x1:4,left:null,right:"1st Avenue"},
+  {x0:7,x1:17,left:"1st Avenue",right:"Victory Avenue"},
+  {x0:20,x1:30,left:"Victory Avenue",right:"Llama Boulevard"},
+  {x0:33,x1:43,left:"Llama Boulevard",right:null} ];
+function B(name,type,emoji,color,x,y,w,h,street,face){return{id:name.toLowerCase().replace(/[^a-z0-9]+/g,"-"),name,type,emoji,color,x,y,w,h,street,face};}
+/* row helpers: two shops (w=5.0) or three shops (w=3.3) per block row */
+const two=(bx)=>[bx+0.3, bx+5.7];
+const tri=(bx)=>[bx+0.2, bx+3.85, bx+7.5];
+const BUILDINGS=[
+ /* ── Band A: NORTH side of Main Street (face down) — 4 shops per block ── */
+ B("Pepe's Bakery","a bakery","🥖","#5a8f3c", 8.15,1.3,2.05,2.6,"Main Street","down"),
+ B("Doña Rosa's Café","a coffee shop","☕","#2d5fa8", 10.35,1.3,2.05,2.6,"Main Street","down"),
+ B("Bogotá Books","a bookstore","📚","#a83232", 12.55,1.3,2.05,2.6,"Main Street","down"),
+ B("María's Pharmacy","a pharmacy","💊","#2f9e8f", 14.75,1.3,2.05,2.6,"Main Street","down"),
+ B("Golden Llama Hotel","a hotel","🏨","#4a5fb0", 21.15,1.3,2.05,2.6,"Main Street","down"),
+ B("El Dorado Restaurant","a restaurant","🍽️","#c26a2e", 23.35,1.3,2.05,2.6,"Main Street","down"),
+ B("Sweet Nails Studio","a nail salon","💅","#c0508a", 25.55,1.3,2.05,2.6,"Main Street","down"),
+ B("Copy Center","a copy shop","🖨️","#4a6a8a", 27.75,1.3,2.05,2.6,"Main Street","down"),
+ B("Optica Visión","an optician","👓","#3a7a8a", 34.15,1.3,2.05,2.6,"Main Street","down"),
+ B("Salsa Dance Studio","a dance studio","💃","#b0407a", 36.35,1.3,2.05,2.6,"Main Street","down"),
+ B("Empanadas Doña Luz","an empanada shop","🥟","#b0702c", 38.55,1.3,2.05,2.6,"Main Street","down"),
+ B("Foto Estudio Flash","a photo studio","📸","#5a5a8a", 40.75,1.3,2.05,2.6,"Main Street","down"),
+ /* ── Band B top: SOUTH side of Main Street (face up) ── */
+ B("Lucho's Barber Shop","a barber shop","💈","#8e5be8", 8.15,8.15,4.2,2.3,"Main Street","up"),
+ B("Tolima Fruits","a greengrocer's","🍎","#3f8f3f", 12.75,8.15,4.2,2.3,"Main Street","up"),
+ B("Cine Estrella","a cinema","🎬","#7a2ea0", 21.15,8.15,4.2,2.3,"Main Street","up"),
+ B("Camila's Flowers","a flower shop","💐","#d0508a", 25.75,8.15,4.2,2.3,"Main Street","up"),
+ B("Zipa Supermarket","a supermarket","🛒","#2f8f45", 34.15,8.15,4.2,2.3,"Main Street","up"),
+ B("Andrés' Pizza","a pizzeria","🍕","#b03030", 38.75,8.15,4.2,2.3,"Main Street","up"),
+ B("Sofia's Bike Shop","a bike shop","🚲","#3a8fa0", 0.3,8.15,3.5,2.3,"Main Street","up"),
+ /* ── Band B bottom: NORTH side of Oak Street (face down) ── */
+ B("City Bank","a bank","🏦","#7d7f4a", 8.15,10.65,4.2,2.3,"Oak Street","down"),
+ B("Post Office","a post office","📮","#3a6ea5", 12.75,10.65,4.2,2.3,"Oak Street","down"),
+ B("San José Hospital","a hospital","🏥","#d0d4dc", 21.15,10.65,4.2,2.3,"Oak Street","down"),
+ B("Happy Paws Pet Shop","a pet shop","🐶","#3d9970", 25.75,10.65,4.2,2.3,"Oak Street","down"),
+ B("Nevado Ice Cream","an ice cream shop","🍦","#d06a9c", 34.15,10.65,4.2,2.3,"Oak Street","down"),
+ B("Rojas Shoe Store","a shoe store","👟","#946134", 38.75,10.65,4.2,2.3,"Oak Street","down"),
+ B("Police Station","a police station","🚓","#2c3e70", 0.3,10.65,3.5,2.3,"Oak Street","down"),
+ /* ── Band C top: SOUTH side of Oak Street (face up) ── */
+ B("Public Library","a library","📖","#946134", 8.15,17.1,4.2,2.3,"Oak Street","up"),
+ B("Music Box","a music store","🎸","#5d3a9b", 12.75,17.1,4.2,2.3,"Oak Street","up"),
+ B("Central School","a school","🏫","#b06a2c", 21.15,17.1,4.2,2.3,"Oak Street","up"),
+ B("Chocolate Dreams","a candy store","🍫","#7a4a2a", 25.75,17.1,4.2,2.3,"Oak Street","up"),
+ B("Mundo Tech","an electronics store","💻","#3a5f8a", 34.15,17.1,4.2,2.3,"Oak Street","up"),
+ B("La Vaca Steakhouse","a steakhouse","🥩","#a04040", 38.75,17.1,4.2,2.3,"Oak Street","up"),
+ B("Fire Station","a fire station","🚒","#b03030", 0.3,17.1,3.5,2.3,"Oak Street","up"),
+ /* ── Band C bottom: NORTH side of River Road (face down) ── */
+ B("St. Mary's Church","a church","⛪","#8a7f74", 8.15,19.6,4.2,2.3,"River Road","down"),
+ B("City Museum","a museum","🏛️","#6d6d80", 12.75,19.6,4.2,2.3,"River Road","down"),
+ B("Toy Planet","a toy store","🧸","#d0a030", 21.15,19.6,4.2,2.3,"River Road","down"),
+ B("Bella Moda Clothing","a clothing store","👗","#9c3a86", 25.75,19.6,4.2,2.3,"River Road","down"),
+ B("Green Garden Center","a garden center","🪴","#3f8f5f", 34.15,19.6,4.2,2.3,"River Road","down"),
+ B("Don Pipe's Hardware","a hardware store","🔧","#8a5a2c", 38.75,19.6,4.2,2.3,"River Road","down"),
+ B("Lupe's Laundry","a laundromat","🧺","#4a9fb0", 0.3,19.6,3.5,2.3,"River Road","down"),
+ /* ── Band D top: SOUTH side of River Road (face up) ── */
+ B("Río Sushi","a sushi bar","🍣","#c05050", 8.15,26.1,4.2,2.3,"River Road","up"),
+ B("Fit Zone Gym","a gym","🏋️","#3a3a5e", 12.75,26.1,4.2,2.3,"River Road","up"),
+ B("Karol's Hair Salon","a hair salon","💇","#c060a0", 21.15,26.1,4.2,2.3,"River Road","up"),
+ B("Game Over Arcade","an arcade","🕹️","#5b2bd0", 25.75,26.1,4.2,2.3,"River Road","up"),
+ B("Fresh Fish Market","a fish market","🐟","#3a7fa0", 34.15,26.1,4.2,2.3,"River Road","up"),
+ B("Vet Clinic Los Andes","a vet clinic","🩺","#2f9e6f", 38.75,26.1,4.2,2.3,"River Road","up"),
+ B("Taxi Central","a taxi station","🚕","#c0a030", 0.3,26.1,3.5,2.3,"River Road","up"),
+ /* ── Band D bottom: NORTH side of Market Street (face down) ── */
+ B("Mega Mall","a shopping mall","🛍️","#9c3a86", 8.15,28.65,4.2,2.3,"Market Street","down"),
+ B("Burger Bros","a burger place","🍔","#c2702e", 12.75,28.65,4.2,2.3,"Market Street","down"),
+ B("Lula's Juice Bar","a juice bar","🥤","#e07030", 21.15,28.65,4.2,2.3,"Market Street","down"),
+ B("Paper & Pen","a stationery shop","✏️","#4a6fb0", 25.75,28.65,4.2,2.3,"Market Street","down"),
+ B("Dream Travel Agency","a travel agency","🌎","#2f7fa0", 34.15,28.65,4.2,2.3,"Market Street","down"),
+ B("Luna Jewelry","a jewelry store","💍","#7a5aa0", 38.75,28.65,4.2,2.3,"Market Street","down"),
+ B("City Hall","a city hall","🏢","#5a6a80", 0.3,28.65,3.5,2.3,"Market Street","down"),
+ /* ── Band E: SOUTH side of Market Street (face up, big landmarks) ── */
+ B("National Stadium","a stadium","🏟️","#3f7f8f", 8.15,35.1,8.7,2.9,"Market Street","up"),
+ B("El Dorado Airport","an airport","✈️","#4a7f9e", 21.15,35.1,8.7,2.9,"Market Street","up"),
+ B("Bus Terminal","a bus terminal","🚌","#b08a2c", 34.15,35.1,8.9,2.9,"Market Street","up"),
+ B("Gas Station","a gas station","⛽","#8a4a2c", 0.3,35.1,3.5,2.9,"Market Street","up"),
+];
+const PARK={id:"central-park",name:"Central Park",type:"a park",emoji:"🌳",x:0,y:0,w:5,h:5,street:"Main Street"};
+/* stagger sign heights so neighbouring plates never overlap */
+(function(){
+  const rows={};
+  BUILDINGS.forEach(b=>{(rows[b.y]=rows[b.y]||[]).push(b)});
+  for(const k in rows)rows[k].sort((a,b)=>a.x-b.x).forEach((b,i)=>{b.alt=i%2;b.signLvl=b.alt?36:14;});
+})();
+
+/* ---- spatial relations for preposition questions ---- */
+function blockOf(b){ return BLOCK_BOUNDS.find(k=>b.x>=k.x0-0.5&&b.x+b.w<=k.x1+1.5); }
+function relationsOf(b){
+  const sameSide=BUILDINGS.filter(o=>o!==b&&o.street===b.street&&o.face===b.face);
+  const sameBlock=sameSide.filter(o=>blockOf(o)===blockOf(b));
+  const left =sameBlock.filter(o=>o.x<b.x).sort((p,q)=>q.x-p.x)[0]||null;
+  const right=sameBlock.filter(o=>o.x>b.x).sort((p,q)=>p.x-q.x)[0]||null;
+  const opp=BUILDINGS.find(o=>o!==b&&o.street===b.street&&o.face!==b.face&&
+      o.x < b.x+b.w-0.5 && o.x+o.w > b.x+0.5)||null;
+  const blk=blockOf(b); let corner=null;
+  if(blk){ if(blk.left &&Math.abs(b.x-blk.x0)<1.2)corner=blk.left;
+           if(blk.right&&Math.abs((b.x+b.w)-(blk.x1+1))<1.2)corner=blk.right; }
+  return {left,right,opp,corner};
+}
+
+/* ---------------- NPCs with FIXED quests ---------------- */
+const NPC_DEFS=[
+ {name:"Sofía",     face:"👩‍🦰",role:"Lost tourist",   x:9.5, y:4.5, type:"directions"},
+ {name:"Don Pepe",  face:"👨‍🦳",role:"Baker",          x:14.5,y:4.5, type:"find"},
+ {name:"Ramírez",   face:"👮",  role:"Police officer", x:4.5, y:10.5,type:"grammar"},
+ {name:"Valery",    face:"👧",  role:"Student",        x:22.5,y:7.5, type:"find"},
+ {name:"Mike",      face:"🧢",  role:"Skater",         x:25.5,y:13.5,type:"directions"},
+ {name:"Lucía",     face:"👩‍⚕️",role:"Nurse",          x:35.5,y:7.5, type:"grammar"},
+ {name:"Andrés",    face:"🧔",  role:"Bus driver",     x:7.5, y:16.5,type:"directions"},
+ {name:"Karol",     face:"👱‍♀️",role:"Shop assistant", x:24.5,y:16.5,type:"find"},
+ {name:"Ms. Lee",   face:"👵",  role:"Grandmother",    x:38.5,y:22.5,type:"directions"},
+ {name:"Tommy",     face:"👦",  role:"Kid with a map", x:10.5,y:25.5,type:"find"},
+ {name:"Camila",    face:"🎧",  role:"DJ",             x:28.5,y:25.5,type:"grammar"},
+ {name:"Farmer Joe",face:"👨‍🌾",role:"Farmer",         x:2.5, y:4.5, type:"find"},
+ {name:"Coach Óscar",face:"🏋️‍♂️",role:"Coach",        x:14.5,y:31.5,type:"directions"},
+ {name:"Paula",     face:"👩‍🍳",role:"Waitress",       x:33.5,y:31.5,type:"grammar"},
+ {name:"Nico",      face:"🕹️", role:"Gamer",          x:17.5,y:22.5,type:"directions"},
+ {name:"Abuela Inés",face:"🧶", role:"Grandma knitting",x:20.5,y:34.5,type:"grammar"},
+];
+const npcs=NPC_DEFS.map((d,i)=>({...d,id:i,px:d.x*T,py:d.y*T,bobSeed:i*1.7,done:false}));
+
+/* ---------------- STATE ---------------- */
+const state={running:false,score:0,level:1,correct:0,found:new Set(),helped:new Set(),
+  keys:{},nearNPC:null,dialogOpen:false,minimized:false,time:0,hintTarget:null};
+const player={x:8*T,y:4.5*T,r:14,dir:"down",walk:0,speed:3.2};
+
+/* ---------------- WALKABLE (sidewalks + crosswalks + park) ---------------- */
+const INTERSECTIONS=[];
+for(let vi=0;vi<VROADS.length;vi++)for(let hi=0;hi<HROADS.length;hi++)
+  INTERSECTIONS.push({vi,hi,cx:(VROADS[vi].cols[0]+1)*T,cy:(HROADS[hi].rows[0]+1)*T});
+function walkable(px,py){
+  if(px<6||py<6||px>GW*T-6||py>GH*T-6)return false;
+  for(const b of BUILDINGS)
+    if(px>b.x*T-4&&px<(b.x+b.w)*T+4&&py>b.y*T-4&&py<(b.y+b.h)*T+4)return false;
+  if(px<PARK.w*T&&py<PARK.h*T)return true;                       /* park */
+  const tx=Math.floor(px/T),ty=Math.floor(py/T);
+  if(isSidewalk(tx,ty))return true;                              /* sidewalk */
+  if(isRoad(tx,ty)){                                             /* crosswalks near corners */
+    for(const it of INTERSECTIONS)
+      if(Math.abs(px-it.cx)<1.7*T&&Math.abs(py-it.cy)<1.7*T)return true;
+  }
+  return false;
+}
+function updatePlayer(){
+  let dx=0,dy=0;
+  if(state.keys["w"]||state.keys["arrowup"])dy-=1;
+  if(state.keys["s"]||state.keys["arrowdown"])dy+=1;
+  if(state.keys["a"]||state.keys["arrowleft"])dx-=1;
+  if(state.keys["d"]||state.keys["arrowright"])dx+=1;
+  if(dx&&dy){dx*=0.707;dy*=0.707}
+  if(dx||dy){ player.walk+=0.22;
+    player.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?"right":"left"):(dy>0?"down":"up");
+    const nx=player.x+dx*player.speed, ny=player.y+dy*player.speed;
+    if(walkable(nx,player.y))player.x=nx;
+    if(walkable(player.x,ny))player.y=ny;
+  } else player.walk=0;
+  cam.x=Math.max(0,Math.min(GW*T-VW,player.x-VW/2));
+  cam.y=Math.max(0,Math.min(GH*T-VH,player.y-VH/2));
+  if(GW*T<VW)cam.x=(GW*T-VW)/2; if(GH*T<VH)cam.y=(GH*T-VH)/2;
+  state.nearNPC=null;
+  for(const n of npcs){ if(Math.hypot(n.px-player.x,n.py-player.y)<T*1.35){state.nearNPC=n;break} }
+  document.getElementById("talkHint").style.display=(state.nearNPC&&!state.dialogOpen&&!state.minimized)?"block":"none";
+  /* discovery — NO XP, only counts for missions */
+  for(const b of BUILDINGS){
+    if(state.found.has(b.id))continue;
+    const doorX=(b.x+b.w/2)*T, doorY=(b.face==="up"?b.y:b.y+b.h)*T;
+    if(Math.hypot(doorX-player.x,doorY-player.y)<T*2.3){
+      state.found.add(b.id);
+      showToast(b.emoji,"You found "+b.name+"!","It's "+b.type+" on "+b.street+".");
+      updateHUD();checkMissions();
+    }
+  }
+  if(!state.found.has("central-park")&&player.x<PARK.w*T&&player.y<PARK.h*T){
+    state.found.add("central-park");
+    showToast("🌳","You found Central Park!","It's a park on the corner of Main Street and 1st Avenue.");
+    updateHUD();checkMissions();
+  }
+}
+let toastTimer=null;
+function showToast(e,t,s){const el=document.getElementById("toast");
+  document.getElementById("toastEmoji").textContent=e;
+  document.getElementById("toastTitle").textContent=t;
+  document.getElementById("toastSub").textContent=s;
+  el.classList.add("show");clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>el.classList.remove("show"),2800);}
+
+/* ---------------- TRAFFIC LIGHTS ---------------- */
+const CYCLE=9;
+function lightPhase(vi,hi){return (state.time + (vi*2+hi)*1.45) % CYCLE;}
+function lightState(vi,hi,axis){ const p=lightPhase(vi,hi);
+  if(axis==="h")return p<3.8?"g":(p<4.5?"y":"r");
+  return p<4.5?"r":(p<8.3?"g":"y"); }
+
+/* ---------------- VEHICLES (right-hand traffic + light logic) ---------------- */
+const vehicles=[];
+(function(){
+  const rng=mulberry32(2026);
+  HROADS.forEach((r,hi)=>{ for(let k=0;k<4;k++){
+    const east=k%2===0;                       /* bottom lane → east, top lane → west */
+    vehicles.push({kind:k===3?"bus":"car",axis:"h",lane:east?r.rows[1]:r.rows[0],dir:east?1:-1,
+      pos:rng()*GW*T,speed:1.5+rng()*1.1,len:k===3?66:38,
+      color:["#e84f4f","#f2b632","#4fa3e8","#8e5be8","#39c26d","#e8734f"][Math.floor(rng()*6)],hi});
+  }});
+  VROADS.forEach((r,vi)=>{ for(let k=0;k<3;k++){
+    const south=k%2===0;                      /* left lane → south, right lane → north */
+    vehicles.push({kind:(vi===1&&k===2)?"bus":"car",axis:"v",lane:south?r.cols[0]:r.cols[1],dir:south?1:-1,
+      pos:rng()*GH*T,speed:1.4+rng()*1.0,len:(vi===1&&k===2)?66:38,
+      color:["#4fd0e8","#c94f9e","#7ac74f","#e8a04f"][Math.floor(rng()*4)],vi});
+  }});
+})();
+function stopLineDist(v){
+  /* distance to the nearest red/yellow stop line ahead (or Infinity) */
+  let best=Infinity;
+  if(v.axis==="h"){
+    for(let vi=0;vi<VROADS.length;vi++){
+      const c=VROADS[vi].cols;
+      const line=v.dir>0? c[0]*T-26 : (c[1]+1)*T+26;
+      const d=(line-v.pos)*v.dir;
+      if(d>-6&&d<best&&lightState(vi,v.hi,"h")!=="g")best=d;
+    }
+  }else{
+    for(let hi=0;hi<HROADS.length;hi++){
+      const rws=HROADS[hi].rows;
+      const line=v.dir>0? rws[0]*T-26 : (rws[1]+1)*T+26;
+      const d=(line-v.pos)*v.dir;
+      if(d>-6&&d<best&&lightState(v.vi,hi,"v")!=="g")best=d;
+    }
+  }
+  return best;
+}
+function updateVehicles(){
+  for(const v of vehicles){
+    let stop=false;
+    if(stopLineDist(v)<34)stop=true;                       /* red light ahead */
+    if(!stop)for(const o of vehicles){                      /* car ahead in same lane */
+      if(o===v||o.axis!==v.axis||o.lane!==v.lane||o.dir!==v.dir)continue;
+      const gap=(o.pos-v.pos)*v.dir;
+      if(gap>0&&gap<(v.len+o.len)/2+16){stop=true;break}
+    }
+    if(!stop){                                              /* pedestrian ahead */
+      const laneC=(v.lane+0.5)*T;
+      const perp=v.axis==="h"?player.y:player.x, along=v.axis==="h"?player.x:player.y;
+      if(Math.abs(perp-laneC)<30 && (along-v.pos)*v.dir>0 && (along-v.pos)*v.dir<80)stop=true;
+    }
+    if(!stop){ v.pos+=v.speed*v.dir;
+      const span=(v.axis==="h"?GW:GH)*T+160;
+      if(v.pos>span)v.pos=-160; if(v.pos<-160)v.pos=span;
+    }
+  }
+}
+
+/* ---------------- CANVAS / RENDER ---------------- */
+const cv=document.getElementById("game"),cx=cv.getContext("2d");
+const mm=document.getElementById("minimap"),mx=mm.getContext("2d");
+const cfCv=document.getElementById("confetti"),cfx=cfCv.getContext("2d");
+let VW=0,VH=0,cam={x:0,y:0};
+function resize(){VW=cv.width=cfCv.width=innerWidth;VH=cv.height=cfCv.height=innerHeight;
+  cfCv.style.position="absolute";cfCv.style.inset=0;cfCv.style.zIndex=55;cfCv.style.pointerEvents="none";}
+addEventListener("resize",resize);resize();
+
+/* trees on free grass */
+const trees=[];
+(function(){const rng=mulberry32(7);
+  for(let i=0;i<170;i++){
+    const tx=Math.floor(rng()*GW),ty=Math.floor(rng()*GH);
+    if(isRoad(tx,ty)||isSidewalk(tx,ty))continue;
+    if(BUILDINGS.some(b=>tx+1>b.x-0.4&&tx<b.x+b.w+0.4&&ty+1>b.y-0.9&&ty<b.y+b.h+0.4))continue;
+    trees.push({x:(tx+0.2+rng()*0.6)*T,y:(ty+0.2+rng()*0.6)*T,s:0.7+rng()*0.6,inPark:tx<PARK.w&&ty<PARK.h});
+  }})();
+
+function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
+function draw(){
+  cx.save();cx.translate(-cam.x,-cam.y);
+  const x0=Math.floor(cam.x/T)-1,x1=Math.ceil((cam.x+VW)/T)+1;
+  const y0=Math.floor(cam.y/T)-1,y1=Math.ceil((cam.y+VH)/T)+1;
+  for(let ty=Math.max(0,y0);ty<Math.min(GH,y1);ty++)
+   for(let tx=Math.max(0,x0);tx<Math.min(GW,x1);tx++){
+    const X=tx*T,Y=ty*T;
+    if(isRoad(tx,ty)){
+      cx.fillStyle="#4b4f5c";cx.fillRect(X,Y,T,T);
+      if((tx+ty)%2){cx.fillStyle="rgba(255,255,255,.07)";cx.fillRect(X,Y,T,T);}
+      cx.fillStyle="#e8d44f";
+      if(hRowSet.has(ty)&&HROADS.some(r=>r.rows[0]===ty)&&!vColSet.has(tx))
+        for(let d=6;d<T;d+=16)cx.fillRect(X+d,Y+T-2,9,4);
+      if(vColSet.has(tx)&&VROADS.some(r=>r.cols[0]===tx)&&!hRowSet.has(ty))
+        for(let d=6;d<T;d+=16)cx.fillRect(X+T-2,Y+d,4,9);
+    }else if(isSidewalk(tx,ty)){
+      cx.fillStyle="#cfd3da";cx.fillRect(X,Y,T,T);
+      cx.strokeStyle="rgba(0,0,0,.10)";cx.strokeRect(X+0.5,Y+0.5,T-1,T-1);
+    }else{
+      cx.fillStyle=(tx+ty)%2?"#6abe4f":"#63b447";cx.fillRect(X,Y,T,T);
+    }
+  }
+  /* crosswalk stripes */
+  cx.fillStyle="rgba(255,255,255,.85)";
+  for(const hr of HROADS)for(const vr of VROADS){
+    const rx=vr.cols[0]*T,ry=hr.rows[0]*T;
+    for(let i=0;i<6;i++){cx.fillRect(rx-16,ry+4+i*16,11,9);cx.fillRect(rx+2*T+5,ry+4+i*16,11,9);
+      cx.fillRect(rx+4+i*16,ry-16,9,11);cx.fillRect(rx+4+i*16,ry+2*T+5,9,11);}
+  }
+  /* park */
+  cx.fillStyle="rgba(46,140,60,.45)";rr(cx,4,4,PARK.w*T-8,PARK.h*T-8,20);cx.fill();
+  cx.fillStyle="#4aa3c7";rr(cx,T*1.1,T*1.5,T*1.7,T*1.2,14);cx.fill();
+  cx.fillStyle="rgba(255,255,255,.35)";rr(cx,T*1.3,T*1.7,T*0.7,T*0.35,6);cx.fill();
+  cx.font="24px serif";cx.fillText("⛲",T*3.4,T*1.2);cx.fillText("🦆",T*1.6,T*2.7);
+  cx.fillStyle="#fff";cx.font="900 13px Nunito";cx.fillText("CENTRAL PARK 🌳",T*1.1,T*4.3);
+  for(const t of trees){
+    cx.fillStyle="rgba(0,0,0,.18)";cx.beginPath();cx.ellipse(t.x,t.y+13*t.s,12*t.s,5*t.s,0,0,7);cx.fill();
+    cx.fillStyle="#7a4a2a";cx.fillRect(t.x-2.5*t.s,t.y,5*t.s,13*t.s);
+    cx.fillStyle=t.inPark?"#2f8f45":"#3aa24f";cx.beginPath();cx.arc(t.x,t.y-8*t.s,13*t.s,0,7);cx.fill();
+    cx.fillStyle="rgba(255,255,255,.15)";cx.beginPath();cx.arc(t.x-4*t.s,t.y-12*t.s,5*t.s,0,7);cx.fill();
+  }
+  for(const b of BUILDINGS)drawBuilding(b);
+  drawStreetLabels();
+  for(const v of vehicles)drawVehicle(v);
+  drawTrafficLights();
+  for(const n of npcs)drawNPC(n);
+  drawPlayer();
+  drawHintMarker();
+  cx.restore();
+  drawMinimap();
+}
+function drawBuilding(b){
+  const X=b.x*T,Y=b.y*T,W=b.w*T,H=b.h*T,up=b.face==="up";
+  if(X-cam.x>VW||X+W-cam.x<0||Y-cam.y>VH+60||Y+H-cam.y<-60)return;
+  cx.fillStyle="rgba(0,0,0,.22)";rr(cx,X+6,Y+9,W,H,10);cx.fill();
+  cx.fillStyle=b.color;rr(cx,X,Y,W,H,10);cx.fill();
+  const g=cx.createLinearGradient(X,Y,X,Y+H);g.addColorStop(0,"rgba(255,255,255,.28)");g.addColorStop(.55,"rgba(255,255,255,0)");
+  cx.fillStyle=g;rr(cx,X,Y,W,H,10);cx.fill();
+  cx.fillStyle="rgba(0,0,0,.25)";                              /* roof band on the back side */
+  if(up)rr(cx,X,Y+H*0.72,W,H*0.28,10); else rr(cx,X,Y,W,H*0.28,10); cx.fill();
+  cx.fillStyle="rgba(200,240,255,.85)";                        /* windows */
+  const cols=Math.max(2,Math.floor(b.w*1.1));
+  for(let i=0;i<cols;i++){const wx=X+10+i*((W-20)/cols);
+    cx.fillRect(wx,Y+(up?H*0.42:H*0.36),(W-20)/cols-8,H*0.22);}
+  /* door on the street side */
+  cx.fillStyle="#3a2a20";
+  if(up)rr(cx,X+W/2-11,Y,22,22,4); else rr(cx,X+W/2-11,Y+H-22,22,22,4); cx.fill();
+  cx.fillStyle="#ffd447";cx.beginPath();cx.arc(X+W/2+6,up?Y+11:Y+H-11,2.4,0,7);cx.fill();
+  /* awning on the street side */
+  const ay=up?Y+2:Y+H*0.30;
+  for(let i=0;i<Math.floor(W/26);i++){cx.fillStyle=i%2?"#fff":"rgba(255,255,255,.55)";cx.fillRect(X+8+i*26,ay,22,6);}
+  /* sign — always on the street side */
+  const label=b.emoji+" "+b.name.toUpperCase();
+  cx.font="900 12px Nunito";const tw=cx.measureText(label).width+18;
+  /* sign hangs on the STREET side, staggered so neighbours never clash */
+  const sy=up? Y-25-(b.alt?23:0) : Y+H+3+(b.alt?23:0);
+  cx.fillStyle="#1a103f";rr(cx,X+W/2-tw/2,sy,tw,22,8);cx.fill();
+  cx.strokeStyle="#ffd447";cx.lineWidth=2;rr(cx,X+W/2-tw/2,sy,tw,22,8);cx.stroke();
+  cx.fillStyle="#ffd447";cx.textAlign="center";cx.fillText(label,X+W/2,sy+15);cx.textAlign="left";
+}
+function drawStreetLabels(){
+  cx.textAlign="center";
+  for(const r of HROADS){const y=(r.rows[0]+1)*T;
+    for(let gx=11;gx<GW;gx+=13){if(vColSet.has(gx))continue;plate(gx*T,y,r.name);}}
+  for(const r of VROADS){const x=(r.cols[0]+1)*T;
+    for(let gy=10;gy<GH;gy+=12){if(hRowSet.has(gy))continue;plate(x,gy*T,r.name,true);}}
+  cx.textAlign="left";
+}
+function plate(x,y,name,vert){
+  cx.save();cx.translate(x,y);if(vert)cx.rotate(-Math.PI/2);
+  cx.font="900 11px Nunito";const w=cx.measureText(name.toUpperCase()).width+16;
+  cx.fillStyle="#136c34";rr(cx,-w/2,-10,w,20,6);cx.fill();
+  cx.strokeStyle="#fff";cx.lineWidth=1.5;rr(cx,-w/2,-10,w,20,6);cx.stroke();
+  cx.fillStyle="#fff";cx.fillText(name.toUpperCase(),0,4);cx.restore();
+}
+function drawTrafficLights(){
+  for(const it of INTERSECTIONS){
+    const hs=lightState(it.vi,it.hi,"h"),vs=lightState(it.vi,it.hi,"v");
+    lightHead(it.cx+T+10,it.cy-T-30,hs,"↔");   /* controls horizontal traffic */
+    lightHead(it.cx-T-24,it.cy-T-30,vs,"↕");   /* controls vertical traffic */
+  }
+}
+function lightHead(x,y,s,glyph){
+  if(x-cam.x<-40||x-cam.x>VW+40||y-cam.y<-60||y-cam.y>VH+60)return;
+  cx.fillStyle="#5a5a66";cx.fillRect(x+5,y+24,4,16);              /* pole */
+  cx.fillStyle="#22222e";rr(cx,x,y,14,26,4);cx.fill();
+  const on=c=>{cx.fillStyle=c;cx.beginPath();cx.arc(x+7,y+7,4,0,7);cx.fill();
+    cx.fillStyle="#3a3a44";cx.beginPath();cx.arc(x+7,y+18,4,0,7);cx.fill();};
+  if(s==="r"){cx.fillStyle="#ff4444";cx.beginPath();cx.arc(x+7,y+7,4,0,7);cx.fill();
+    cx.fillStyle="#3a3a44";cx.beginPath();cx.arc(x+7,y+18,4,0,7);cx.fill();}
+  else if(s==="y"){cx.fillStyle="#ffcc33";cx.beginPath();cx.arc(x+7,y+7,4,0,7);cx.fill();
+    cx.fillStyle="#3a3a44";cx.beginPath();cx.arc(x+7,y+18,4,0,7);cx.fill();}
+  else {cx.fillStyle="#3a3a44";cx.beginPath();cx.arc(x+7,y+7,4,0,7);cx.fill();
+    cx.fillStyle="#33dd66";cx.beginPath();cx.arc(x+7,y+18,4,0,7);cx.fill();}
+  cx.fillStyle="#fff";cx.font="900 9px Nunito";cx.textAlign="center";cx.fillText(glyph,x+7,y-3);cx.textAlign="left";
+}
+function drawVehicle(v){
+  let x,y,horiz=v.axis==="h";
+  if(horiz){x=v.pos;y=(v.lane+0.5)*T}else{x=(v.lane+0.5)*T;y=v.pos}
+  if(x-cam.x<-180||x-cam.x>VW+180||y-cam.y<-180||y-cam.y>VH+180)return;
+  const L=v.len,Wd=22;
+  cx.save();cx.translate(x,y);cx.rotate(horiz?(v.dir>0?0:Math.PI):(v.dir>0?Math.PI/2:-Math.PI/2));
+  cx.fillStyle="rgba(0,0,0,.25)";rr(cx,-L/2+3,-Wd/2+4,L,Wd,7);cx.fill();
+  cx.fillStyle=v.kind==="bus"?"#f2b632":v.color;rr(cx,-L/2,-Wd/2,L,Wd,7);cx.fill();
+  cx.fillStyle="rgba(255,255,255,.85)";
+  if(v.kind==="bus"){for(let i=0;i<4;i++)cx.fillRect(-L/2+8+i*14,-Wd/2+4,9,7);
+    cx.fillStyle="#1a103f";cx.font="900 8px Nunito";cx.textAlign="center";cx.fillText("CITY BUS",0,6);cx.textAlign="left";}
+  else{rr(cx,-6,-Wd/2+3,14,Wd-6,4);cx.fill();}
+  cx.fillStyle="#ffe9a8";cx.fillRect(L/2-3,-Wd/2+3,3,5);cx.fillRect(L/2-3,Wd/2-8,3,5);
+  cx.restore();
+}
+function drawNPC(n){
+  const bob=Math.sin(state.time*2+n.bobSeed)*2,x=n.px,y=n.py+bob;
+  if(x-cam.x<-60||x-cam.x>VW+60||y-cam.y<-80||y-cam.y>VH+60)return;
+  cx.fillStyle="rgba(0,0,0,.22)";cx.beginPath();cx.ellipse(n.px,n.py+16,13,5,0,0,7);cx.fill();
+  cx.fillStyle=["#e85d75","#4fa3e8","#8e5be8","#39c26d","#f2913d","#2fb3a6"][n.id%6];
+  rr(cx,x-10,y-8,20,22,8);cx.fill();
+  cx.font="24px serif";cx.textAlign="center";cx.fillText(n.face,x,y-10);cx.textAlign="left";
+  const bx=x+13,by=y-34+bob;
+  cx.fillStyle=n.done?"#31c04f":"#fff";cx.beginPath();cx.arc(bx,by,11,0,7);cx.fill();
+  cx.strokeStyle="#1a103f";cx.lineWidth=2;cx.stroke();
+  cx.fillStyle=n.done?"#fff":"#1a103f";cx.font="900 13px Nunito";cx.textAlign="center";
+  cx.fillText(n.done?"✓":"?",bx,by+5);cx.textAlign="left";
+}
+function drawPlayer(){
+  const x=player.x,y=player.y,hop=Math.abs(Math.sin(player.walk))*3;
+  cx.fillStyle="rgba(0,0,0,.25)";cx.beginPath();cx.ellipse(x,y+17,14,6,0,0,7);cx.fill();
+  const lo=Math.sin(player.walk)*5;
+  cx.fillStyle="#3a2a5e";cx.fillRect(x-8,y+4-hop,6,13+lo*0.4);cx.fillRect(x+2,y+4-hop,6,13-lo*0.4);
+  cx.fillStyle="#19d3ff";rr(cx,x-12,y-12-hop,24,20,8);cx.fill();
+  cx.fillStyle="rgba(255,255,255,.35)";rr(cx,x-12,y-12-hop,24,8,8);cx.fill();
+  cx.font="15px serif";cx.textAlign="center";
+  if(player.dir!=="down")cx.fillText("🦙",x+(player.dir==="left"?9:player.dir==="right"?-9:0),y-6-hop);
+  cx.fillStyle="#ffd9b0";cx.beginPath();cx.arc(x,y-20-hop,10,0,7);cx.fill();
+  cx.fillStyle="#7a3df0";cx.beginPath();cx.arc(x,y-23-hop,10,Math.PI,0);cx.fill();cx.fillRect(x-10,y-23-hop,20,4);
+  cx.fillStyle="#1a103f";
+  if(player.dir!=="up"){const ox=player.dir==="left"?-3:player.dir==="right"?3:0;
+    cx.beginPath();cx.arc(x-3+ox,y-20-hop,1.6,0,7);cx.arc(x+3+ox,y-20-hop,1.6,0,7);cx.fill();}
+  cx.textAlign="left";
+}
+function drawHintMarker(){
+  const b=state.hintTarget; if(!b)return;
+  const x=(b.x+b.w/2)*T, y=b.y*T-40-Math.abs(Math.sin(state.time*3))*10;
+  cx.font="30px serif";cx.textAlign="center";cx.fillText("⭐",x,y);cx.textAlign="left";
+}
+function drawMinimap(){
+  const sx=mm.width/(GW*T),sy=mm.height/(GH*T);
+  mx.fillStyle="#4b8f3a";mx.fillRect(0,0,mm.width,mm.height);
+  mx.fillStyle="#3f4450";
+  for(const r of HROADS)mx.fillRect(0,r.rows[0]*T*sy,mm.width,2*T*sy);
+  for(const r of VROADS)mx.fillRect(r.cols[0]*T*sx,0,2*T*sx,mm.height);
+  for(const b of BUILDINGS){mx.fillStyle=state.found.has(b.id)?"#ffd447":"#d9d9e8";
+    mx.fillRect(b.x*T*sx,b.y*T*sy,b.w*T*sx,b.h*T*sy);}
+  mx.fillStyle="#2f8f45";mx.fillRect(0,0,PARK.w*T*sx,PARK.h*T*sy);
+  for(const n of npcs){mx.fillStyle=n.done?"#31c04f":"#ffb020";
+    mx.beginPath();mx.arc(n.px*sx,n.py*sy,2.4,0,7);mx.fill();}
+  if(state.hintTarget){const b=state.hintTarget;
+    mx.fillStyle="#ffd447";mx.font="900 12px Nunito";mx.textAlign="center";
+    mx.fillText("⭐",(b.x+b.w/2)*T*sx,(b.y+b.h/2)*T*sy+4);mx.textAlign="left";}
+  mx.fillStyle="#fff";mx.strokeStyle="#1a103f";mx.lineWidth=1.5;
+  mx.beginPath();mx.arc(player.x*sx,player.y*sy,3.4,0,7);mx.fill();mx.stroke();
+}
+
+/* ================= FIXED QUESTION ENGINE ================= */
+const nodeAt=(vi,hi)=>INTERSECTIONS.find(n=>n.vi===vi&&n.hi===hi);
+function neighborsN(n){const o=[];
+  if(nodeAt(n.vi-1,n.hi))o.push(nodeAt(n.vi-1,n.hi));
+  if(nodeAt(n.vi+1,n.hi))o.push(nodeAt(n.vi+1,n.hi));
+  if(nodeAt(n.vi,n.hi-1))o.push(nodeAt(n.vi,n.hi-1));
+  if(nodeAt(n.vi,n.hi+1))o.push(nodeAt(n.vi,n.hi+1));return o;}
+function nearestNode(px,py){let best=null,bd=1e9;
+  for(const n of INTERSECTIONS){const d=Math.hypot(n.cx-px,n.cy-py);if(d<bd){bd=d;best=n}}return best;}
+function bfsPath(a,b){const prev=new Map([[a,null]]),q=[a];
+  while(q.length){const n=q.shift();if(n===b)break;
+    for(const m of neighborsN(n))if(!prev.has(m)){prev.set(m,n);q.push(m)}}
+  if(!prev.has(b))return null;
+  const p=[];let c=b;while(c){p.unshift(c);c=prev.get(c)}return p;}
+function segStreet(a,b){return a.hi===b.hi?HROADS[a.hi].name:VROADS[a.vi].name;}
+function buildInstructions(path,target,flip){
+  const dirs=[];for(let i=1;i<path.length;i++)
+    dirs.push({dx:Math.sign(path[i].cx-path[i-1].cx),dy:Math.sign(path[i].cy-path[i-1].cy)});
+  const groups=[];let cd=dirs[0],cl=1,cs=segStreet(path[0],path[1]);
+  for(let k=1;k<dirs.length;k++){
+    if(dirs[k].dx===cd.dx&&dirs[k].dy===cd.dy)cl++;
+    else{groups.push({street:cs,len:cl,dir:cd});cd=dirs[k];cl=1;cs=segStreet(path[k],path[k+1]);}}
+  groups.push({street:cs,len:cl,dir:cd});
+  const lr=cr=>(flip===1?cr<=0:cr>0)?"right":"left";
+  const steps=[];
+  const n0=flip===3?groups[0].len+1:groups[0].len;
+  steps.push("Go straight on "+groups[0].street+" for "+n0+" "+(n0===1?"block":"blocks"));
+  for(let k=1;k<groups.length;k++){
+    const p=groups[k-1].dir,c=groups[k].dir;
+    steps.push("turn "+lr(p.dx*c.dy-p.dy*c.dx)+" onto "+groups[k].street);
+    if(groups[k].len>1)steps.push("go straight for "+groups[k].len+" blocks");}
+  const last=groups[groups.length-1].dir,end=path[path.length-1];
+  const tv={dx:(target.x+target.w/2)*T-end.cx,dy:(target.y+target.h/2)*T-end.cy};
+  let cr=last.dx*tv.dy-last.dy*tv.dx; if(flip===2)cr=-cr;
+  let tail="the "+target.type.replace(/^an? /,"")+" is on your "+(cr>0?"right":"left");
+  const rel=relationsOf(target);
+  const nb=rel.left||rel.right;
+  if(nb)tail+=", next to "+nb.name;
+  steps.push(tail);
+  let t=steps.join(", ");return t.charAt(0).toUpperCase()+t.slice(1)+".";
+}
+function makeDirectionsQ(npc,rng){
+  const from=nearestNode(npc.px,npc.py);
+  const cands=BUILDINGS.filter(b=>{
+    const to=nearestNode((b.x+b.w/2)*T,(b.face==="up"?b.y:b.y+b.h)*T);
+    return to!==from&&(Math.abs(to.vi-from.vi)+Math.abs(to.hi-from.hi))>=2;});
+  const b=cands[Math.floor(rng()*cands.length)];
+  const to=nearestNode((b.x+b.w/2)*T,(b.face==="up"?b.y:b.y+b.h)*T);
+  const path=bfsPath(from,to);
+  const correct=buildInstructions(path,b,0);
+  const wrongs=[];for(const f of[1,2,3]){const w=buildInstructions(path,b,f);
+    if(w!==correct&&!wrongs.includes(w))wrongs.push(w);}
+  while(wrongs.length>2)wrongs.pop();
+  return {target:b,q:'Excuse me! 🙏 I\'m lost… How do I get to <span class="hl">'+b.name+'</span> '+b.emoji+' from here?',
+    correct,wrongs,
+    explain:"🧭 Trace the route with your finger on the map: count the blocks and check LEFT ⬅ / ➡ RIGHT carefully.",
+    hint:"💡 "+b.name+" is on <b>"+b.street+"</b>. I marked it with a ⭐ on your minimap — press <b>Check the map</b> and walk the route yourself!"};
+}
+function makeFindQ(npc,rng){
+  const cands=BUILDINGS.filter(b=>relationsOf(b).left||relationsOf(b).right);
+  const b=cands[Math.floor(rng()*cands.length)];
+  const rel=relationsOf(b);
+  const templates=[];
+  if(rel.left&&rel.right)templates.push("It's on "+b.street+", between "+rel.left.name+" and "+rel.right.name+".");
+  if(rel.corner){const nb=rel.left||rel.right;
+    templates.push("It's on the corner of "+b.street+" and "+rel.corner+", next to "+nb.name+".");}
+  if(rel.opp)templates.push("It's on "+b.street+", opposite "+rel.opp.name+".");
+  {const nb=rel.left||rel.right;templates.push("It's on "+b.street+", next to "+nb.name+".");}
+  const correct=templates[Math.floor(rng()*templates.length)];
+  const others=BUILDINGS.filter(o=>o!==b&&o!==rel.left&&o!==rel.right&&o!==rel.opp);
+  const o1=others[Math.floor(rng()*others.length)];
+  const o2=others[Math.floor(rng()*others.length)];
+  const wrongStreet=HROADS.map(r=>r.name).filter(s=>s!==b.street)[Math.floor(rng()*3)];
+  const wrongs=[ correct.replace(b.street,wrongStreet),
+    "It's on "+b.street+", "+(rng()<0.5?"opposite ":"next to ")+o1.name+"." ];
+  if(wrongs[1]===correct)wrongs[1]="It's on "+b.street+", behind "+o2.name+".";
+  return {target:b,q:'Sorry to bother you! 😅 Where is <span class="hl">'+b.name+'</span> '+b.emoji+'? ('+b.type+')',
+    correct,wrongs,
+    explain:"🗺️ Walk to <b>"+b.street+"</b> and read the shop signs! Use prepositions: <b>next to</b>, <b>between … and …</b>, <b>opposite</b>, <b>on the corner of</b>.",
+    hint:"💡 Look for the ⭐ on your minimap — that's "+b.name+"! Walk there, look at its <b>neighbours</b>, then answer."};
+}
+const GRAMMAR_BANK=[
+ {q:"Look at Main Street! There ___ a lot of cars today. 🚗🚗🚗",o:["are","is","am"],c:0,e:"<b>Cars</b> is plural → <b>there ARE</b> a lot of cars.",h:"Is 'cars' singular or plural? 🤔"},
+ {q:"___ there a pharmacy near here? 💊",o:["Is","Are","Do"],c:0,e:"<b>A pharmacy</b> is singular → <b>Is there…?</b>",h:"'A pharmacy' = one place. Singular or plural?"},
+ {q:"There aren't ___ buses on 1st Avenue right now. 🚌",o:["any","some","much"],c:0,e:"Negative sentence → use <b>any</b>.",h:"'Aren't' is NEGATIVE. Which word do we use in negatives?"},
+ {q:"There are ___ beautiful trees in Central Park. 🌳",o:["some","any","a"],c:0,e:"Affirmative + plural → <b>some</b>.",h:"It's an affirmative ✅ sentence with a plural noun."},
+ {q:"How ___ traffic is there on River Road? 🚦",o:["much","many","a lot"],c:0,e:"<b>Traffic</b> is uncountable → How <b>much</b>.",h:"Can you count 'traffic'? One traffic, two traffics…? 🚫"},
+ {q:"How ___ shops are there on Market Street? 🛍️",o:["many","much","some"],c:0,e:"<b>Shops</b> is countable plural → How <b>many</b>.",h:"Can you count shops? 1 shop, 2 shops… ✅"},
+ {q:"There is ___ airport at the end of Market Street. ✈️",o:["an","a","some"],c:0,e:"<b>Airport</b> starts with a vowel sound → <b>an</b>.",h:"A-irport. Does it start with a vowel sound?"},
+ {q:"There is ___ hotel next to El Dorado Restaurant. 🏨",o:["a","an","any"],c:0,e:"<b>Hotel</b> starts with the consonant sound /h/ → <b>a</b>.",h:"Say it out loud: /HOtel/. Vowel or consonant sound?"},
+ {q:"There is ___ time — the bus leaves in 1 minute! ⏱️",o:["no","any","many"],c:0,e:"<b>No</b> + noun in an affirmative form = zero.",h:"The sentence is affirmative but the meaning is ZERO. ⭕"},
+ {q:"There are ___ of people at the National Stadium today! 🏟️",o:["a lot","much","many"],c:0,e:"<b>A lot OF</b> + plural or uncountable.",h:"Which one goes with 'OF'? 👀"},
+ {q:"Is there ___ bank on Oak Street? 🏦",o:["a","some","many"],c:0,e:"Questions with singular countable nouns use <b>a/an</b>.",h:"'Bank' is singular and countable."},
+ {q:"There isn't ___ noise in the Public Library. 🤫📖",o:["much","many","some"],c:0,e:"<b>Noise</b> is uncountable → not <b>much</b> noise.",h:"Can you count 'noise'? 1 noise, 2 noises…? 🚫"},
+ {q:"Are there ___ police officers near the station? 👮",o:["any","much","a"],c:0,e:"Questions with plurals → <b>any</b>.",h:"It's a QUESTION with a plural noun. ❓"},
+ {q:"There ___ an ice cream shop on Oak Street. 🍦",o:["is","are","have"],c:0,e:"Singular (<b>an ice cream shop</b>) → <b>there IS</b>.",h:"'An ice cream shop' — one place or many?"},
+ {q:"We don't have ___ money for the cinema. 🎬💸",o:["much","many","a"],c:0,e:"<b>Money</b> is uncountable → not <b>much</b> money.",h:"Can you count 'money'? 1 money, 2 moneys…? 🚫"},
+ {q:"There are ___ churches in this city — only one. ⛪",o:["not many","not much","no a"],c:0,e:"Countable plural → <b>not many</b> churches.",h:"'Churches' is countable and plural."}
+];
+/* assign ONE fixed question to every NPC (deterministic — same after reload) */
+(function assignQuests(){
+  const gDeal=(()=>{const rng=mulberry32(99);
+    const bank=[...GRAMMAR_BANK].sort(()=>rng()-0.5);let i=0;
+    return()=>bank[i++%bank.length];})();
+  for(const n of npcs){
+    const rng=mulberry32(1000+n.id*77);
+    if(n.type==="directions")n.quest=makeDirectionsQ(n,rng);
+    else if(n.type==="find")n.quest=makeFindQ(n,rng);
+    else{const g=gDeal();
+      n.quest={target:null,q:'Quick English battle! ⚡ Complete the sentence:<br><span class="hl">'+g.q+'</span>',
+        correct:g.o[g.c],wrongs:g.o.filter((_,i)=>i!==g.c),explain:"✏️ "+g.e,hint:"💡 "+g.h};}
+    /* fixed shuffled option order too */
+    n.quest.options=[n.quest.correct,...n.quest.wrongs].sort(()=>rng()-0.5);
+  }
+})();
+
+/* ================= DIALOG UI (minimize + hint) ================= */
+const dlg=document.getElementById("dialog");
+let curNPC=null;
+function openDialog(npc){
+  curNPC=npc;state.dialogOpen=true;state.minimized=false;
+  dlg.classList.add("on");document.getElementById("resumePill").style.display="none";
+  document.getElementById("dNpcFace").textContent=npc.face;
+  document.getElementById("dNpcName").textContent=npc.name;
+  document.getElementById("dNpcRole").textContent=npc.role;
+  renderQuest(npc);
+}
+function renderQuest(npc){
+  const q=npc.quest,wrap=document.getElementById("dChoices");
+  const ex=document.getElementById("dExplain");ex.classList.remove("on","hintbox");ex.innerHTML="";
+  document.getElementById("dNext").style.display="none";
+  document.getElementById("dHint").style.display=npc.done?"none":"inline-block";
+  if(npc.done){
+    document.getElementById("dQuestion").innerHTML="✅ You already helped me — thanks, legend! "+(q.target?("Now I know where <b>"+q.target.name+"</b> is! "+q.target.emoji):"My English is better now! 💪");
+    wrap.innerHTML="";return;
+  }
+  document.getElementById("dQuestion").innerHTML=q.q;
+  wrap.innerHTML="";
+  q.options.forEach(o=>{
+    const btn=document.createElement("button");btn.className="choice";btn.textContent=o;
+    if(q.locked&&q.locked.includes(o)){btn.classList.add("wrong");btn.disabled=true;}
+    btn.onclick=()=>{
+      if(btn.disabled)return;
+      if(o===q.correct){
+        wrap.querySelectorAll(".choice").forEach(c=>c.disabled=true);
+        btn.classList.add("correct");beep(true);onCorrect(npc);
+      }else{
+        btn.classList.add("wrong");btn.disabled=true;beep(false);
+        (q.locked=q.locked||[]).push(o);
+        ex.innerHTML=q.explain+"<br>💪 Don't give up — try again!";ex.classList.add("on");
+      }};
+    wrap.appendChild(btn);
+  });
+}
+function onCorrect(npc){
+  npc.done=true;state.helped.add(npc.id);state.correct++;
+  const xp=npc.quest.hintUsed?50:100; addXP(xp);
+  if(state.hintTarget===npc.quest.target)state.hintTarget=null;
+  showVictory(null,"+"+xp+" XP"+(npc.quest.hintUsed?" (hint used)":""));
+  checkMissions();updateHUD();
+  setTimeout(()=>{document.getElementById("dNext").style.display="inline-block";},900);
+}
+document.getElementById("dBack").onclick=closeDialog;
+document.getElementById("dNext").onclick=closeDialog;
+function closeDialog(){dlg.classList.remove("on");state.dialogOpen=false;state.minimized=false;
+  document.getElementById("resumePill").style.display="none";curNPC=null;}
+/* minimize to check the map */
+document.getElementById("dMap").onclick=()=>{
+  if(!curNPC)return;
+  state.minimized=true;state.dialogOpen=false;dlg.classList.remove("on");
+  const pill=document.getElementById("resumePill");
+  pill.textContent="💬 Continue talking to "+curNPC.name;
+  pill.style.display="block";
+};
+document.getElementById("resumePill").onclick=()=>{ if(curNPC)openDialog(curNPC); };
+/* hint */
+document.getElementById("dHint").onclick=()=>{
+  if(!curNPC||curNPC.done)return;
+  const q=curNPC.quest;q.hintUsed=true;
+  if(q.target)state.hintTarget=q.target;
+  const ex=document.getElementById("dExplain");
+  ex.innerHTML=q.hint;ex.classList.add("on","hintbox");
+};
+
+/* ================= VICTORY + CONFETTI + SOUND ================= */
+const V_SUBS=["CORRECT ANSWER!","ENGLISH CHAMPION!","GREAT JOB, LEGEND!","YOU CRUSHED IT!","PERFECT NAVIGATION!"];
+let confetti=[],confettiOn=false;
+function showVictory(txt,xp){
+  const v=document.getElementById("victory");
+  document.getElementById("vSub").textContent=txt||V_SUBS[Math.floor(Math.random()*V_SUBS.length)];
+  document.getElementById("vXp").textContent=xp||"+100 XP";
+  v.classList.add("on");burstConfetti();
+  setTimeout(()=>v.classList.remove("on"),2300);
+}
+function burstConfetti(){
+  confetti=[];const colors=["#ffd447","#ff9d00","#19d3ff","#ff4fd8","#a06bff","#58c14a","#ffffff"];
+  for(let i=0;i<160;i++)confetti.push({x:VW/2+(Math.random()-.5)*VW*.4,y:VH*.28,
+    vx:(Math.random()-.5)*11,vy:-Math.random()*9-3,g:.22+Math.random()*.12,
+    s:5+Math.random()*7,r:Math.random()*7,vr:(Math.random()-.5)*.3,
+    c:colors[i%colors.length],life:130+Math.random()*40});
+  confettiOn=true;
+}
+function updateConfetti(){
+  cfx.clearRect(0,0,VW,VH);if(!confettiOn)return;let alive=false;
+  for(const p of confetti){if(p.life<=0)continue;alive=true;
+    p.life--;p.vy+=p.g;p.x+=p.vx;p.y+=p.vy;p.r+=p.vr;
+    cfx.save();cfx.translate(p.x,p.y);cfx.rotate(p.r);
+    cfx.fillStyle=p.c;cfx.fillRect(-p.s/2,-p.s/3,p.s,p.s*.66);cfx.restore();}
+  if(!alive)confettiOn=false;
+}
+let AC=null;
+function beep(good){
+  try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    const t=AC.currentTime,notes=good?[523,659,784,1046]:[220,160];
+    notes.forEach((f,i)=>{const o=AC.createOscillator(),g=AC.createGain();
+      o.type=good?"triangle":"sawtooth";o.frequency.value=f;
+      g.gain.setValueAtTime(.001,t+i*.09);g.gain.exponentialRampToValueAtTime(.15,t+i*.09+.02);
+      g.gain.exponentialRampToValueAtTime(.001,t+i*.09+.22);
+      o.connect(g).connect(AC.destination);o.start(t+i*.09);o.stop(t+i*.09+.25);});
+  }catch(e){}
+}
+
+/* ================= XP / MISSIONS ================= */
+function addXP(n){state.score+=n;}
+function updateHUD(){
+  document.getElementById("scoreTxt").textContent=state.score+" XP";
+  const lvl=Math.floor(state.score/300)+1;
+  if(lvl>state.level)showToast("🆙","LEVEL UP! You are level "+lvl,"Keep helping the citizens, legend!");
+  state.level=lvl;
+  document.getElementById("lvlTxt").textContent=lvl;
+  document.getElementById("xpFill").style.width=((state.score%300)/3)+"%";
+  document.getElementById("placesTxt").textContent=state.found.size+"/"+(BUILDINGS.length+1);
+}
+const MISSIONS=[
+ {id:"m1",icon:"🏙️",label:"Discover 15 places in the city",goal:15,get:()=>state.found.size},
+ {id:"m2",icon:"💬",label:"Help 8 citizens (answer correctly)",goal:8,get:()=>state.helped.size},
+ {id:"m3",icon:"✅",label:"Get 12 correct answers",goal:12,get:()=>state.correct},
+ {id:"m4",icon:"🏟️",label:"Find the Stadium, the Church and the Airport",goal:3,
+   get:()=>["national-stadium","st-mary-s-church","el-dorado-airport"].filter(i=>state.found.has(i)).length},
+ {id:"m5",icon:"👑",label:"Reach Level 5 (XP comes only from correct answers!)",goal:5,get:()=>state.level},
+];
+const missionDone=new Set();let champion=false;
+function checkMissions(){
+  for(const m of MISSIONS)
+    if(!missionDone.has(m.id)&&m.get()>=m.goal){
+      missionDone.add(m.id);
+      showToast(m.icon,"MISSION COMPLETE!",m.label);}
+  const next=MISSIONS.find(m=>!missionDone.has(m.id));
+  document.getElementById("tickerTxt").textContent=next?next.label+" ("+Math.min(next.get(),next.goal)+"/"+next.goal+")":"All missions complete! 🏆";
+  if(!champion&&missionDone.size===MISSIONS.length){champion=true;
+    setTimeout(()=>showVictory("CITY CHAMPION! ALL MISSIONS DONE! 🏆","LEGENDARY"),600);}
+  updateHUD();
+}
+function renderMissions(){
+  const el=document.getElementById("missionList");el.innerHTML="";
+  for(const m of MISSIONS){const v=Math.min(m.get(),m.goal),done=v>=m.goal;
+    el.innerHTML+='<div class="m-item'+(done?" done":"")+'"><span class="mk">'+(done?"✅":m.icon)+'</span>'+
+      '<div style="flex:1"><div>'+m.label+'</div><div class="bar"><i style="width:'+(v/m.goal*100)+'%"></i></div></div>'+
+      '<span class="cnt">'+v+"/"+m.goal+"</span></div>";}
+}
+
+/* ================= VOCAB (grouped accordion) ================= */
+(function fillVocab(){
+  const seen=new Set(),pg=document.getElementById("placesGrid");
+  [...BUILDINGS.map(b=>({e:b.emoji,t:b.type.replace(/^an? /,"")})),
+   {e:"🌳",t:"park"},{e:"🚏",t:"bus stop"},{e:"🚦",t:"traffic light"},{e:"🚸",t:"crosswalk"},{e:"🛣️",t:"avenue / boulevard"}]
+   .forEach(p=>{if(seen.has(p.t))return;seen.add(p.t);
+     pg.innerHTML+='<div class="chip"><span>'+p.e+"</span>"+p.t+"</div>";});
+  const dirs=[["⬆️","Go straight on / ahead"],["➡️","Turn right"],["⬅️","Turn left"],["🔁","Turn around"],
+   ["⏭️","Pass / go past"],["🛣️","Go along"],["🌉","Go across"],["🚇","Go through"],
+   ["🧱","Go for 1/2/3 blocks"],["📍","Stay on … until you reach"],["1️⃣","Take the 1st / 2nd right or left"],
+   ["🏁","Go to the end of the street"],["🛤️","Merge onto"],["🚪","Exit … at"],["🧭","It's on your left / right"]];
+  const dg=document.getElementById("dirGrid");
+  dirs.forEach(d=>dg.innerHTML+='<div class="chip"><span>'+d[0]+"</span>"+d[1]+"</div>");
+  const preps=[["↔️","next to"],["🤝","between … and …"],["🔄","opposite / across from"],["⬅️🏠","in front of"],
+   ["🏠➡️","behind"],["📍","near / close to"],["📐","on the corner of … and …"],["🏁","at the end of"],["🚀","far from"]];
+  const pr=document.getElementById("prepGrid");
+  preps.forEach(d=>pr.innerHTML+='<div class="chip"><span>'+d[0]+"</span>"+d[1]+"</div>");
+  const grams=[
+   "<b>There is</b> + singular / uncountable → There is <b>a</b> bank. There is <b>a lot of</b> traffic.",
+   "<b>There are</b> + plural → There are <b>some</b> shops on Market Street.",
+   "<b>Some</b> → affirmative. <b>Any</b> → negatives & questions (Are there any buses? There aren't any buses).",
+   "<b>Much</b> + uncountable (How much traffic?). <b>Many</b> + countable plural (How many shops?).",
+   "<b>A lot of</b> works with both: a lot of people, a lot of noise.",
+   "<b>A / An</b>: a hotel, a bakery — an airport, an arcade (the vowel SOUND decides!).",
+   "<b>No</b> + noun = zero in affirmative form: There is <b>no</b> time. There are <b>no</b> taxis.",
+   "Location: <b>The bakery is next to the café, between the bank and the school, opposite the gym.</b>"];
+  const gl=document.getElementById("gramList");
+  grams.forEach(g=>gl.innerHTML+='<div class="gram">'+g+"</div>");
+})();
+document.querySelectorAll(".acc-btn").forEach(btn=>{
+  btn.onclick=()=>{
+    const body=document.getElementById(btn.dataset.acc),open=body.classList.contains("open");
+    document.querySelectorAll(".acc-body").forEach(b=>b.classList.remove("open"));
+    document.querySelectorAll(".acc-btn").forEach(b=>b.classList.remove("open"));
+    if(!open){body.classList.add("open");btn.classList.add("open");}
+  };
+});
+
+/* ================= INPUT / SCREENS ================= */
+addEventListener("keydown",e=>{
+  if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key))e.preventDefault();
+  state.keys[e.key.toLowerCase()]=true;
+  if((e.key==="e"||e.key==="E"||e.key==="Enter")&&state.running&&!state.dialogOpen){
+    if(state.minimized&&curNPC)openDialog(curNPC);
+    else if(state.nearNPC)openDialog(state.nearNPC);
+  }
+});
+addEventListener("keyup",e=>state.keys[e.key.toLowerCase()]=false);
+function bindHold(id,key){const el=document.getElementById(id);
+  const on=e=>{e.preventDefault();state.keys[key]=true},off=e=>{e.preventDefault();state.keys[key]=false};
+  el.addEventListener("touchstart",on);el.addEventListener("touchend",off);el.addEventListener("touchcancel",off);
+  el.addEventListener("mousedown",on);el.addEventListener("mouseup",off);el.addEventListener("mouseleave",off);}
+bindHold("dpU","w");bindHold("dpD","s");bindHold("dpL","a");bindHold("dpR","d");
+document.getElementById("actBtn").addEventListener("click",()=>{
+  if(state.dialogOpen)return;
+  if(state.minimized&&curNPC)openDialog(curNPC);
+  else if(state.nearNPC)openDialog(state.nearNPC);});
+if("ontouchstart" in window)document.getElementById("touch").classList.add("on");
+
+const menuScreen=document.getElementById("menuScreen");
+function show(id){document.getElementById(id).classList.add("on")}
+function hide(id){document.getElementById(id).classList.remove("on")}
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>hide(b.dataset.close));
+document.getElementById("btnPlay").onclick=()=>{
+  menuScreen.classList.add("hidden");document.getElementById("hud").classList.add("on");
+  state.running=true;
+  if(!state._welcomed){state._welcomed=true;
+    setTimeout(()=>showToast("🎈","Welcome to City Quest 2!","Stay on the sidewalk 🚸 and press E to talk to citizens."),700);}
+};
+document.getElementById("btnHow").onclick=()=>show("howModal");
+document.getElementById("btnVocabMenu").onclick=()=>show("vocabModal");
+document.getElementById("btnVocab").onclick=()=>show("vocabModal");
+document.getElementById("btnMissions").onclick=()=>{renderMissions();show("missionModal")};
+document.getElementById("btnMenu").onclick=()=>{
+  state.running=false;closeDialog();menuScreen.classList.remove("hidden");
+  document.getElementById("hud").classList.remove("on");};
+
+/* ================= MAIN LOOP ================= */
+function loop(){
+  state.time+=1/60;
+  if(state.running&&!state.dialogOpen)updatePlayer();
+  if(state.running)updateVehicles();
+  draw();updateConfetti();
+  requestAnimationFrame(loop);
+}
+updateHUD();checkMissions();loop();
+</script>
+</body>
+</html>
