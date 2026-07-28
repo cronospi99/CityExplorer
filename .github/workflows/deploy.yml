@@ -2,7 +2,12 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - master
+      # This repository's default branch today. Drop this line once the work
+      # has landed on main.
+      - claude/3d-game-infinitown-escalation-0csap6
   workflow_dispatch:
 
 permissions:

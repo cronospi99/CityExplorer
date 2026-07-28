@@ -75,11 +75,21 @@ materials punch a soft dithered hole around the player's screen position
 - [`docs/TEACHING.md`](docs/TEACHING.md) — curriculum mapping and lesson plans
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — how this becomes a serious product
 
-## Deployment
+## Deployment (GitHub Pages)
 
-`main` deploys to GitHub Pages automatically (`.github/workflows/deploy.yml`).
-The build uses a relative base path, so `dist/` can also be dropped on any
-static host, an intranet server or a USB stick behind a local web server.
+One-time setup, in the repository on github.com:
+
+1. **Settings → Pages → Build and deployment → Source: _GitHub Actions_.**
+   (Not "Deploy from a branch" — this repo builds with Vite first.)
+2. The repository must be **public**, or on a plan that allows Pages on
+   private repositories.
+3. Push. `.github/workflows/deploy.yml` builds and publishes automatically;
+   watch it under the **Actions** tab, or start it by hand with
+   **Actions → Deploy to GitHub Pages → Run workflow**.
+
+The site lands at `https://<user>.github.io/<repo>/`. The build uses a
+relative base path, so the same `dist/` also works from any static host, an
+intranet server, or a folder served locally — no configuration change.
 
 ## Licence
 
