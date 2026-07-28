@@ -21,7 +21,14 @@ const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM ?? undefined,
   args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'],
 });
-const page = await browser.newPage({ viewport: { width: 1440, height: 860 } });
+const page = await browser.newPage({ viewport: { width: 1100, height: 680 } });
+
+// Headless CI has no GPU: SwiftShader renders this scene, so force the low
+// quality tier (no shadows, 1x pixel ratio) or a screenshot takes minutes.
+await page.addInitScript(() => {
+  localStorage.setItem('city-explorer:quality', 'low');
+  localStorage.setItem('city-explorer:sound', 'off');
+});
 
 const errors = [];
 page.on('console', (m) => {
@@ -52,6 +59,30 @@ await page.keyboard.up('d');
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${OUT}/04-walk.png` });
 
+// Drag to orbit: proves the camera spins and that buildings have detail on
+// the sides the default view never shows.
+await page.mouse.move(640, 400);
+await page.mouse.down();
+for (let i = 1; i <= 4; i++) {
+  await page.mouse.move(640 + i * 65, 400 + i * 6);
+}
+await page.mouse.up();
+await page.waitForTimeout(600);
+await page.screenshot({ path: `${OUT}/04b-orbit.png` });
+
+// And all the way round to the far side.
+await page.mouse.move(640, 400);
+await page.mouse.down();
+for (let i = 1; i <= 4; i++) {
+  await page.mouse.move(640 + i * 85, 400);
+}
+await page.mouse.up();
+await page.waitForTimeout(600);
+await page.screenshot({ path: `${OUT}/04c-orbit-back.png` });
+
+await page.keyboard.press('r');
+await page.waitForTimeout(500);
+
 await page.keyboard.press('e');
 await page.waitForTimeout(700);
 await page.screenshot({ path: `${OUT}/05-dialog.png` });
@@ -78,10 +109,10 @@ await page.click('#btnReport');
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${OUT}/08-report.png` });
 
-const stats = await page.evaluate(() => ({
-  fps: performance.now(),
-  webgl: !!document.querySelector('#scene'),
-}));
+const stats = await page.evaluate(() => {
+  const api = window.cityExplorer;
+  return api ? api.stats() : { note: 'debug handle missing' };
+});
 
 await browser.close();
 

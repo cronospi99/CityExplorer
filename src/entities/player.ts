@@ -9,7 +9,7 @@
 
 import { Group, Vector3 } from 'three';
 import { Character } from './character';
-import { GH, GW, INTERSECTIONS, PARK, isRoad, isSidewalk } from '../world/layout';
+import { CROSSING_REACH, GH, GW, INTERSECTIONS, PARK, isRoad, isSidewalk } from '../world/layout';
 import { BUILDINGS } from '../world/buildings';
 import { CURB } from '../world/city';
 
@@ -28,7 +28,7 @@ export function walkable(x: number, z: number): boolean {
   if (isSidewalk(tx, tz)) return true;
   if (isRoad(tx, tz)) {
     for (const it of INTERSECTIONS) {
-      if (Math.abs(x - it.cx) < 1.7 && Math.abs(z - it.cy) < 1.7) return true;
+      if (Math.abs(x - it.cx) < CROSSING_REACH && Math.abs(z - it.cy) < CROSSING_REACH) return true;
     }
   }
   return false;
@@ -40,7 +40,7 @@ export const RUN_MULTIPLIER = 1.7;
 export class Player {
   readonly group = new Group();
   readonly character: Character;
-  readonly position = new Vector3(8, CURB, 4.5);
+  readonly position = new Vector3(9, CURB, 4.5);
   /** 0..1, used to drive the walk cycle and the footstep sounds. */
   speed01 = 0;
 
@@ -53,7 +53,7 @@ export class Player {
     this.group.position.copy(this.position);
   }
 
-  reset(x = 8, z = 4.5): void {
+  reset(x = 9, z = 4.5): void {
     this.position.set(x, CURB, z);
     this.group.position.copy(this.position);
   }

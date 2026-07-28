@@ -9,6 +9,7 @@ import {
   GW,
   HROADS,
   INTERSECTIONS,
+  ROAD_W,
   VROADS,
   isRoad,
   isSidewalk,
@@ -19,6 +20,24 @@ import { walkable } from '../src/entities/player';
 describe('street grid', () => {
   it('has one intersection per avenue/street pair', () => {
     expect(INTERSECTIONS).toHaveLength(HROADS.length * VROADS.length);
+  });
+
+  it('gives every road the full carriageway width', () => {
+    for (const r of HROADS) {
+      expect(r.rows).toHaveLength(ROAD_W);
+      for (const row of r.rows) expect(isRoad(10, row)).toBe(true);
+    }
+    for (const r of VROADS) {
+      expect(r.cols).toHaveLength(ROAD_W);
+      for (const col of r.cols) expect(isRoad(col, 10)).toBe(true);
+    }
+  });
+
+  it('puts a pavement on both sides of every street', () => {
+    for (const r of HROADS) {
+      expect(isSidewalk(10, r.rows[0] - 1)).toBe(true);
+      expect(isSidewalk(10, r.rows[ROAD_W - 1] + 1)).toBe(true);
+    }
   });
 
   it('marks every tile touching a road as pavement', () => {

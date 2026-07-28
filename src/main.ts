@@ -82,7 +82,10 @@ async function boot(): Promise<void> {
 
   const hud = new Hud();
   const victory = new Victory();
-  const input = new Input(document.body);
+  const input = new Input(document.body, {
+    onOrbit: (dx, dy) => stage.orbit(dx, dy),
+    onOrbitEnd: () => stage.endOrbit(),
+  });
   if ('ontouchstart' in window || navigator.maxTouchPoints > 0) document.body.classList.add('touch');
 
   /* --------------------------- teaching loop --------------------------- */
@@ -250,7 +253,13 @@ async function boot(): Promise<void> {
   });
   restorePreferences((q) => stage.setQuality(q));
 
+  $('btnResetView').onclick = () => {
+    sfx.click();
+    stage.resetView();
+  };
+
   addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'r' && !dialog.open && !anyModalOpen()) stage.resetView();
     if (e.key === 'Escape') {
       if (dialog.open) dialog.close();
       else document.querySelectorAll('.modal.on').forEach((m) => closeModal(m.id));
@@ -282,8 +291,11 @@ async function boot(): Promise<void> {
     input.setEnabled(!busy);
 
     if (!busy) {
+      // Movement is screen-relative: rotate it by the camera's yaw so "up"
+      // always walks away from the viewer, however far the view has spun.
       const axis = input.axis();
-      player.update(dt, axis.x, axis.z, input.running);
+      const world = stage.worldAxis(axis.x, axis.z);
+      player.update(dt, world.x, world.z, input.running);
       checkDiscoveries();
       state.playtime += dt;
 
@@ -313,7 +325,7 @@ async function boot(): Promise<void> {
     if (state.running) traffic.update(dt, time, player.position.x, player.position.z);
     npcManager.update(dt, time, player.position.x, player.position.z);
     city.update(player.position.x, player.position.z, time, hintTarget());
-    hud.drawMinimap(state, npcManager.npcs, player.position.x, player.position.z, hintTarget());
+    hud.drawMinimap(state, npcManager.npcs, player.position.x, player.position.z, hintTarget(), stage.yaw);
 
     stage.update(player.position.x, player.position.z + 1.2, dt);
     stage.syncCutout(player.position.x, player.position.y + 0.9, player.position.z);
@@ -321,7 +333,16 @@ async function boot(): Promise<void> {
     victory.update();
   }
 
-  player.reset(8, 4.5);
+  // Debug handle: lets the smoke test read draw-call counts and lets anyone
+  // poke at the world from the console.
+  (window as unknown as Record<string, unknown>).cityExplorer = {
+    stage,
+    city,
+    state,
+    stats: () => ({ ...stage.renderer.info.render, memory: { ...stage.renderer.info.memory } }),
+  };
+
+  player.reset(9, 4.5);
   player.position.y = CURB;
   stage.snapTo(player.position.x, player.position.z);
   requestAnimationFrame(frame);

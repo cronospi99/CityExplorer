@@ -29,7 +29,8 @@ src/
 │   ├── state.ts        progress + localStorage persistence
 │   └── vocab.ts        reference material for the vocabulary book
 ├── render/
-│   ├── stage.ts        renderer, lights, fog, follow camera, quality tiers
+│   ├── stage.ts        renderer, IBL, fog, orbiting follow camera, quality tiers
+│   ├── textures.ts     procedural canvas textures + UV baking
 │   └── palette.ts      art direction + the see-through cut-out shader
 └── ui/                 DOM only — never touches three.js
     ├── hud.ts  dialog.ts  modals.ts  victory.ts  minimap.ts  styles.css
@@ -41,6 +42,11 @@ src/
 maps to world `(x, y_up, z)`; `y` in the grid is `z` in 3D. Every other module
 speaks tiles, which is what makes "two blocks" mean the same thing to the route
 generator, the collision test and the minimap.
+
+Road width lives in one constant, `ROAD_W`. Intersection centres, lane centres,
+crossing geometry, the reach of a pedestrian crossing and the minimap are all
+derived from it, so streets can be widened without touching anything else —
+only the building table has to move, and the tests catch it if it doesn't.
 
 **`game/` never imports three.js.** That is not tidiness for its own sake: it
 is what makes the quest engine unit-testable in Node, and what would let the
@@ -64,6 +70,22 @@ Consequences worth knowing before you edit it:
   (vehicles, characters, markers) is deliberately *not* merged.
 - Per-building transparency is therefore impossible, which is why the
   see-through effect is a screen-space shader patch instead.
+- **Every geometry in a batch must be non-indexed.** `RoundedBoxGeometry` is
+  non-indexed and `BoxGeometry` is indexed, and `mergeGeometries` refuses to
+  mix them, so `box()` normalises everything. UVs are scaled *before* that
+  conversion, while a box still has its tidy four-vertices-per-face layout.
+- **Colour travels in the mesh, not the material.** Anything with vertex
+  colours bakes `surface colour × ambient occlusion` into the colour attribute
+  and shares one white material. Without this, 55 shopfronts meant 55
+  materials and ~200 draw calls.
+
+### Why nothing z-fights
+
+Surfaces that are nearly coplanar flicker as the camera moves. Two rules keep
+that from happening: the camera's near plane sits at 3 units (it is never
+closer than ~10), which buys a lot of depth precision; and window panes,
+frames and sills are all different sizes at different depths, so no two faces
+ever share a plane.
 
 Shadows come from a single directional light whose orthographic frustum is
 pinned to the player each frame, so the 2048² shadow map is spent entirely on

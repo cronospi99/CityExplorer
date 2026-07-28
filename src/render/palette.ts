@@ -1,40 +1,43 @@
 /**
  * Art direction.
  *
- * The reference look (Little Workshop's "Infinitown") is: untextured low-poly
- * geometry, soft rounded edges, a desaturated pastel palette with warm
- * sunlight and cool shadows, and a hazy horizon. Everything here is generated
- * in code — no third-party models or textures are used, so the whole city is
- * ~200 KB of JavaScript instead of tens of megabytes of glTF.
+ * The reference look (Little Workshop's "Infinitown") is: low-poly geometry
+ * with softly rounded edges, a desaturated pastel palette, warm sunlight with
+ * a cool sky fill, and a hazy horizon. Everything here is generated in code —
+ * no third-party models or textures are used.
+ *
+ * Surfaces are `MeshStandardMaterial` lit by an image-based environment, not
+ * flat Lambert: that is where the depth in the shading comes from. Colours are
+ * multiplied by a near-white procedural texture (see `textures.ts`) and, where
+ * the geometry supports it, by a baked ambient-occlusion vertex colour.
  */
 
 import {
   Color,
-  MeshLambertMaterial,
+  MeshStandardMaterial,
   type ColorRepresentation,
-  DoubleSide,
-  MeshBasicMaterial,
+  type Texture,
 } from 'three';
+import { textures } from './textures';
 
 export const SKY = '#cfe2ef';
-export const FOG = '#d8e7f2';
+export const FOG = '#dbe9f3';
 
 export const PALETTE = {
   grass: '#9cbf78',
-  grassDark: '#8db26a',
+  grassDark: '#8fb46c',
   park: '#7fb265',
   water: '#79b8d4',
-  asphalt: '#7d818e',
-  asphaltDark: '#71757f',
-  sidewalk: '#d5d3cb',
-  curb: '#bdbab1',
-  laneMark: '#f0e7cf',
-  crosswalk: '#f2f0ea',
+  asphalt: '#84888f',
+  sidewalk: '#d8d6cd',
+  curb: '#c2bfb5',
+  laneMark: '#f2ecd8',
+  crosswalk: '#f4f2ec',
   trunk: '#8a6a4a',
   leafA: '#5f9c4f',
   leafB: '#6fae59',
   leafC: '#4f8a45',
-  window: '#8fb6cc',
+  window: '#54748f',
   windowLit: '#ffe8ad',
   metal: '#9aa3ad',
   darkMetal: '#4a4f5a',
@@ -42,26 +45,21 @@ export const PALETTE = {
   signInk: '#ffd447',
 } as const;
 
-/**
- * Screen-space cut-out.
- *
- * At this camera pitch a five-storey block sits exactly between the camera and
- * the player whenever they walk on the near pavement. Rather than fight the
- * geometry, building materials punch a soft dithered hole around the player's
- * screen position for anything drawn in front of them — the classic isometric
- * "see through the wall" trick, done in one shader patch instead of
- * per-object transparency.
- */
-export const cutout = {
-  center: [0, 0] as [number, number],
-  depth: 1,
-  radius: 90,
-};
+/* ------------------------------------------------------------------ *
+ * See-through cut-out                                                 *
+ * ------------------------------------------------------------------ */
 
+/**
+ * At this camera pitch a five-storey block sits between the camera and the
+ * player whenever they walk on the near pavement. Rather than fight the
+ * geometry, building materials punch a soft dithered hole around the player's
+ * screen position — the classic isometric "see through the wall" trick, done
+ * in one shader patch instead of per-object transparency.
+ */
 const cutoutUniforms = {
-  uCutCenter: { value: cutout.center },
-  uCutDepth: { value: cutout.depth },
-  uCutRadius: { value: cutout.radius },
+  uCutCenter: { value: [0, 0] as [number, number] },
+  uCutDepth: { value: 1 },
+  uCutRadius: { value: 90 },
 };
 
 export function updateCutout(x: number, y: number, depth: number, radius: number): void {
@@ -70,9 +68,7 @@ export function updateCutout(x: number, y: number, depth: number, radius: number
   cutoutUniforms.uCutRadius.value = radius;
 }
 
-/** Same colour as `mat`, but transparent where it would hide the player. */
-export function cutoutMat(color: ColorRepresentation): MeshLambertMaterial {
-  const m = new MeshLambertMaterial({ color });
+function applyCutout(m: MeshStandardMaterial): void {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uCutCenter = cutoutUniforms.uCutCenter;
     shader.uniforms.uCutDepth = cutoutUniforms.uCutDepth;
@@ -92,33 +88,58 @@ export function cutoutMat(color: ColorRepresentation): MeshLambertMaterial {
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
          float cutDist = distance(gl_FragCoord.xy, uCutCenter);
-         if (cutDist < uCutRadius && gl_FragCoord.z < uCutDepth - 0.00004) {
+         if (cutDist < uCutRadius && gl_FragCoord.z < uCutDepth) {
            float t = smoothstep(uCutRadius * 0.72, uCutRadius, cutDist);
            if (cutNoise(gl_FragCoord.xy) > t) discard;
          }`,
       );
   };
-  // Distinct key so three.js does not share a compiled program with plain mats.
   m.customProgramCacheKey = () => 'cutout';
-  return m;
 }
 
-const cache = new Map<string, MeshLambertMaterial>();
+/* ------------------------------------------------------------------ *
+ * Materials                                                           *
+ * ------------------------------------------------------------------ */
 
-/** Shared Lambert material per colour — keeps the draw-call count sane. */
-export function mat(color: ColorRepresentation, opts: { flat?: boolean } = {}): MeshLambertMaterial {
-  const key = new Color(color).getHexString() + (opts.flat ? 'f' : '');
+export type TextureName = 'asphalt' | 'paving' | 'grass' | 'wall' | 'roof' | 'leaf';
+
+export interface MatOptions {
+  /** Procedural texture multiplied into the base colour. */
+  map?: TextureName;
+  flat?: boolean;
+  /** Read baked ambient occlusion from the geometry's colour attribute. */
+  vertexColors?: boolean;
+  /** Disappear where the player would otherwise be hidden. */
+  seeThrough?: boolean;
+  roughness?: number;
+}
+
+const cache = new Map<string, MeshStandardMaterial>();
+
+export function mat(color: ColorRepresentation, opts: MatOptions = {}): MeshStandardMaterial {
+  const key = [
+    new Color(color).getHexString(),
+    opts.map ?? '-',
+    opts.flat ? 'f' : '-',
+    opts.vertexColors ? 'v' : '-',
+    opts.seeThrough ? 's' : '-',
+    opts.roughness ?? 0.9,
+  ].join('|');
+
   let m = cache.get(key);
-  if (!m) {
-    m = new MeshLambertMaterial({ color, flatShading: !!opts.flat });
-    cache.set(key, m);
-  }
-  return m;
-}
+  if (m) return m;
 
-/** Unlit material, for signs and markings that must stay readable in shadow. */
-export function flatMat(color: ColorRepresentation): MeshBasicMaterial {
-  return new MeshBasicMaterial({ color, side: DoubleSide });
+  m = new MeshStandardMaterial({
+    color,
+    roughness: opts.roughness ?? 0.9,
+    metalness: 0,
+    flatShading: !!opts.flat,
+    vertexColors: !!opts.vertexColors,
+    map: opts.map ? (textures()[opts.map] as Texture) : null,
+  });
+  if (opts.seeThrough) applyCutout(m);
+  cache.set(key, m);
+  return m;
 }
 
 /** Nudge a colour, so a row of identical shops never looks copy-pasted. */

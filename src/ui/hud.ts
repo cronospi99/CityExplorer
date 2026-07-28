@@ -44,7 +44,14 @@ export class Hud {
     if (npc) el.innerHTML = `💬 Press <b>E</b> to talk to ${npc.name}`;
   }
 
-  drawMinimap(state: GameState, npcs: Npc[], x: number, z: number, hint: Building | null): void {
-    this.minimap.draw(state.found, npcs, x, z, hint);
+  drawMinimap(
+    state: GameState,
+    npcs: Npc[],
+    x: number,
+    z: number,
+    hint: Building | null,
+    heading: number,
+  ): void {
+    this.minimap.draw(state.found, npcs, x, z, hint, heading);
   }
 }

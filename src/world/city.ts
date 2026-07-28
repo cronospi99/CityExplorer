@@ -5,12 +5,22 @@
  * lamps and benches are generated from `layout.ts` + `buildings.ts` and then
  * **merged per material**, so the whole city renders in a few dozen draw calls
  * instead of a few thousand meshes.
+ *
+ * Three things give the result its depth:
+ *   1. procedural textures, UV-baked so they tile at a constant world size;
+ *   2. ambient occlusion baked into a vertex-colour attribute, which darkens
+ *      the base of every wall and the underside of every ledge;
+ *   3. real geometry where a texture would lie — window frames, sills,
+ *      cornices, parapets, balconies — on *all four* facades, so orbiting the
+ *      camera reveals a different side of the building rather than a flat back.
  */
 
 import {
   BoxGeometry,
+  BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  ConeGeometry,
   CylinderGeometry,
   Group,
   IcosahedronGeometry,
@@ -31,24 +41,80 @@ import {
   HROADS,
   INTERSECTIONS,
   PARK,
+  ROAD_W,
   VROADS,
   hRowSet,
   isRoad,
   vColSet,
 } from './layout';
-import { BUILDINGS, type Building } from './buildings';
-import { PALETTE, cutoutMat, mat, vary } from '../render/palette';
+import { BUILDINGS, FLOOR_H, GROUND_H, type Building } from './buildings';
+import { PALETTE, mat, vary, type MatOptions } from '../render/palette';
+import { TILE_SIZE, uvScaleBox, uvScaleUniform } from '../render/textures';
 import { mulberry32 } from '../core/rng';
 
 /** Ground level of pavements; roads sit at y = 0. */
-export const CURB = 0.14;
+export const CURB = 0.16;
 
-type GeoBag = Map<string, BufferGeometry[]>;
+/* ------------------------------------------------------------------ *
+ * Geometry batching                                                   *
+ * ------------------------------------------------------------------ */
 
-function bag(bags: GeoBag, color: string): BufferGeometry[] {
-  let list = bags.get(color);
-  if (!list) bags.set(color, (list = []));
-  return list;
+interface Bucket {
+  color: string;
+  opts: MatOptions;
+  geos: BufferGeometry[];
+}
+type GeoBag = Map<string, Bucket>;
+
+const keyOf = (color: string, opts: MatOptions): string =>
+  `${color}|${opts.map ?? '-'}|${opts.flat ? 1 : 0}|${opts.vertexColors ? 1 : 0}|${
+    opts.seeThrough ? 1 : 0
+  }`;
+
+function push(bags: GeoBag, color: string, opts: MatOptions, geo: BufferGeometry): void {
+  const key = keyOf(color, opts);
+  let bucket = bags.get(key);
+  if (!bucket) bags.set(key, (bucket = { color, opts, geos: [] }));
+  bucket.geos.push(geo);
+}
+
+/**
+ * Bake ambient occlusion into vertex colours.
+ *
+ * Two cues, both cheap and both things a real renderer would spend an SSAO
+ * pass on: surfaces darken as they approach the ground, and downward-facing
+ * faces (the underside of a balcony, a cornice, an awning) darken further.
+ */
+function bakeAo(geo: BufferGeometry, groundY: number, reach = 2.2): BufferGeometry {
+  const pos = geo.getAttribute('position');
+  const nor = geo.getAttribute('normal');
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const h = Math.max(0, pos.getY(i) - groundY);
+    let shade = 0.5 + 0.5 * Math.min(1, h / reach);
+    if (nor && nor.getY(i) < -0.5) shade *= 0.62;
+    colors[i * 3] = shade;
+    colors[i * 3 + 1] = shade;
+    colors[i * 3 + 2] = shade;
+  }
+  geo.setAttribute('color', new BufferAttribute(colors, 3));
+  return geo;
+}
+
+/** A plain, uniformly lit colour attribute — needed so a merged batch is consistent. */
+function flatColor(geo: BufferGeometry, shade = 1): BufferGeometry {
+  const pos = geo.getAttribute('position');
+  const colors = new Float32Array(pos.count * 3).fill(shade);
+  geo.setAttribute('color', new BufferAttribute(colors, 3));
+  return geo;
+}
+
+interface BoxOpts extends MatOptions {
+  /** Bake AO relative to this ground height. */
+  ao?: number;
+  /** Uniform shade instead of AO (still writes the colour attribute). */
+  shade?: number;
+  round?: number;
 }
 
 function box(
@@ -60,50 +126,37 @@ function box(
   x: number,
   y: number,
   z: number,
+  opts: BoxOpts = {},
 ): void {
-  const g = new BoxGeometry(w, h, d);
-  g.translate(x, y, z);
-  bag(bags, color).push(g);
+  // Everything is normalised to non-indexed geometry: `RoundedBoxGeometry` is
+  // non-indexed and `BoxGeometry` is indexed, and `mergeGeometries` refuses to
+  // mix the two. UVs are scaled *before* the conversion, while the box still
+  // has its tidy four-vertices-per-face layout.
+  let geo: BufferGeometry;
+  if (opts.round !== undefined) {
+    geo = new RoundedBoxGeometry(w, h, d, 1, Math.min(opts.round, w / 2.5, h / 2.5, d / 2.5));
+    if (opts.map) uvScaleUniform(geo, (w + h + d) / 3 / TILE_SIZE);
+  } else {
+    const boxGeo = new BoxGeometry(w, h, d);
+    if (opts.map) uvScaleBox(boxGeo, w, h, d);
+    geo = boxGeo.toNonIndexed();
+    boxGeo.dispose();
+  }
+  geo.translate(x, y, z);
+  if (opts.vertexColors) {
+    if (opts.ao !== undefined) bakeAo(geo, opts.ao);
+    else flatColor(geo, opts.shade ?? 1);
+  }
+  push(bags, color, opts, geo);
 }
 
-function roundBox(
-  bags: GeoBag,
-  color: string,
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  radius = 0.06,
-): void {
-  const r = Math.min(radius, w / 2.5, h / 2.5, d / 2.5);
-  const g = new RoundedBoxGeometry(w, h, d, 1, r);
-  g.translate(x, y, z);
-  bag(bags, color).push(g);
-}
-
-const cutoutCache = new Map<string, ReturnType<typeof cutoutMat>>();
-
-function flush(
-  bags: GeoBag,
-  parent: Group,
-  cast = true,
-  receive = true,
-  seeThrough = false,
-): void {
-  for (const [color, geos] of bags) {
-    if (!geos.length) continue;
-    const merged = mergeGeometries(geos, false);
+function flush(bags: GeoBag, parent: Group, cast = true, receive = true): void {
+  for (const bucket of bags.values()) {
+    if (!bucket.geos.length) continue;
+    const merged = mergeGeometries(bucket.geos, false);
     if (!merged) continue;
-    geos.forEach((g) => g.dispose());
-    let material = mat(color);
-    if (seeThrough) {
-      let cm = cutoutCache.get(color);
-      if (!cm) cutoutCache.set(color, (cm = cutoutMat(color)));
-      material = cm;
-    }
-    const mesh = new Mesh(merged, material);
+    bucket.geos.forEach((g) => g.dispose());
+    const mesh = new Mesh(merged, mat(bucket.color, bucket.opts));
     mesh.castShadow = cast;
     mesh.receiveShadow = receive;
     mesh.matrixAutoUpdate = false;
@@ -145,22 +198,35 @@ export const Y_BANDS = bands(GH, hRowSet);
 function buildGround(parent: Group): void {
   const rand = mulberry32(4242);
   const bags: GeoBag = new Map();
+  const road: MatOptions = { map: 'asphalt', vertexColors: true };
+  const pave: MatOptions = { map: 'paving', vertexColors: true };
+  const turf: MatOptions = { map: 'grass', vertexColors: true };
 
   // Roads: one long slab per street (asphalt sits at y = 0).
-  for (const r of HROADS) box(bags, PALETTE.asphalt, GW, 0.16, 2, GW / 2, -0.08, r.rows[0] + 1);
-  for (const r of VROADS) box(bags, PALETTE.asphalt, 2, 0.16, GH, r.cols[0] + 1, -0.08, GH / 2);
+  for (const r of HROADS) {
+    box(bags, PALETTE.asphalt, GW, 0.18, ROAD_W, GW / 2, -0.09, r.rows[0] + ROAD_W / 2, {
+      ...road,
+      shade: 1,
+    });
+  }
+  for (const r of VROADS) {
+    box(bags, PALETTE.asphalt, ROAD_W, 0.18, GH, r.cols[0] + ROAD_W / 2, -0.09, GH / 2, {
+      ...road,
+      shade: 1,
+    });
+  }
 
-  // Blocks: a kerb slab, then the grass inset on top of it.
+  // Blocks: a kerb slab, then paving, then the grass core.
   for (const xb of X_BANDS) {
     for (const yb of Y_BANDS) {
       const w = xb.b - xb.a + 1;
       const d = yb.b - yb.a + 1;
       const cx = xb.a + w / 2;
       const cz = yb.a + d / 2;
-      box(bags, PALETTE.curb, w, CURB, d, cx, CURB / 2, cz);
-      box(bags, PALETTE.sidewalk, w - 0.06, 0.02, d - 0.06, cx, CURB, cz);
+      box(bags, PALETTE.curb, w, CURB, d, cx, CURB / 2, cz, { ...pave, shade: 0.88 });
+      box(bags, PALETTE.sidewalk, w - 0.08, 0.03, d - 0.08, cx, CURB, cz, { ...pave, shade: 1 });
 
-      // Grass core = the block minus its sidewalk ring (1 tile per road side).
+      // Grass core = the block minus its pavement ring (1 tile per road side).
       const l = isRoad(xb.a - 1, yb.a) ? 1 : 0;
       const r = isRoad(xb.b + 1, yb.a) ? 1 : 0;
       const t = isRoad(xb.a, yb.a - 1) ? 1 : 0;
@@ -172,40 +238,44 @@ function buildGround(parent: Group): void {
           bags,
           rand() < 0.5 ? PALETTE.grass : PALETTE.grassDark,
           gw,
-          0.03,
+          0.04,
           gd,
           xb.a + l + gw / 2,
-          CURB + 0.015,
+          CURB + 0.02,
           yb.a + t + gd / 2,
+          { ...turf, shade: 1 },
         );
       }
     }
   }
   flush(bags, parent, false, true);
 
-  // Lane markings + crossings are unlit quads so they stay crisp in shadow.
+  // Lane markings and crossings are unlit quads so they stay crisp in shadow.
   const marks: BufferGeometry[] = [];
-  const dash = (w: number, d: number, x: number, z: number) => {
+  const quad = (w: number, d: number, x: number, z: number, y = 0.014) => {
     const g = new PlaneGeometry(w, d);
     g.rotateX(-Math.PI / 2);
-    g.translate(x, 0.012, z);
+    g.translate(x, y, z);
     marks.push(g);
   };
   for (const r of HROADS) {
-    const z = r.rows[0] + 1;
-    for (let x = 0.5; x < GW; x += 1.6) {
+    const z = r.rows[0] + ROAD_W / 2;
+    for (let x = 0.6; x < GW; x += 2.2) {
       if (vColSet.has(Math.floor(x))) continue;
-      dash(0.85, 0.09, x, z);
+      quad(1.2, 0.1, x, z);
     }
   }
   for (const r of VROADS) {
-    const x = r.cols[0] + 1;
-    for (let z = 0.5; z < GH; z += 1.6) {
+    const x = r.cols[0] + ROAD_W / 2;
+    for (let z = 0.6; z < GH; z += 2.2) {
       if (hRowSet.has(Math.floor(z))) continue;
-      dash(0.09, 0.85, x, z);
+      quad(0.1, 1.2, x, z);
     }
   }
-  const dashMesh = new Mesh(mergeGeometries(marks, false)!, new MeshBasicMaterial({ color: PALETTE.laneMark }));
+  const dashMesh = new Mesh(
+    mergeGeometries(marks, false)!,
+    new MeshBasicMaterial({ color: PALETTE.laneMark }),
+  );
   dashMesh.matrixAutoUpdate = false;
   parent.add(dashMesh);
   marks.forEach((g) => g.dispose());
@@ -214,26 +284,30 @@ function buildGround(parent: Group): void {
   const stripe = (w: number, d: number, x: number, z: number) => {
     const g = new PlaneGeometry(w, d);
     g.rotateX(-Math.PI / 2);
-    g.translate(x, 0.014, z);
+    g.translate(x, 0.016, z);
     zebra.push(g);
   };
+  const half = ROAD_W / 2;
   for (const it of INTERSECTIONS) {
-    for (let i = 0; i < 5; i++) {
-      const o = -0.8 + i * 0.4;
-      stripe(0.26, 1.7, it.cx - 1.42, it.cy + o); // west crossing
-      stripe(0.26, 1.7, it.cx + 1.42, it.cy + o); // east crossing
-      stripe(1.7, 0.26, it.cx + o, it.cy - 1.42); // north crossing
-      stripe(1.7, 0.26, it.cx + o, it.cy + 1.42); // south crossing
+    for (let i = 0; i < 6; i++) {
+      const o = -half * 0.72 + (i * half * 1.44) / 5;
+      stripe(0.3, ROAD_W - 0.5, it.cx - half - 0.55, it.cy + o);
+      stripe(0.3, ROAD_W - 0.5, it.cx + half + 0.55, it.cy + o);
+      stripe(ROAD_W - 0.5, 0.3, it.cx + o, it.cy - half - 0.55);
+      stripe(ROAD_W - 0.5, 0.3, it.cx + o, it.cy + half + 0.55);
     }
   }
-  const zebraMesh = new Mesh(mergeGeometries(zebra, false)!, new MeshBasicMaterial({ color: PALETTE.crosswalk }));
+  const zebraMesh = new Mesh(
+    mergeGeometries(zebra, false)!,
+    new MeshBasicMaterial({ color: PALETTE.crosswalk }),
+  );
   zebraMesh.matrixAutoUpdate = false;
   parent.add(zebraMesh);
   zebra.forEach((g) => g.dispose());
 }
 
 /* ------------------------------------------------------------------ *
- * Shop signs — the only textures in the game.                         *
+ * Shop signs                                                          *
  * ------------------------------------------------------------------ */
 
 function signTexture(text: string, emoji: string): CanvasTexture {
@@ -261,7 +335,7 @@ function signTexture(text: string, emoji: string): CanvasTexture {
   ctx.fillText(text, 300, 68);
   const tex = new CanvasTexture(cv);
   tex.colorSpace = SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -270,17 +344,15 @@ function labelSprite(building: Building): Sprite {
   cv.width = 512;
   cv.height = 160;
   const ctx = cv.getContext('2d')!;
-  const roundRect = (x: number, y: number, w: number, h: number, r: number) => {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-  };
+  ctx.beginPath();
+  const r = 26;
+  ctx.moveTo(8 + r, 8);
+  ctx.arcTo(504, 8, 504, 108, r);
+  ctx.arcTo(504, 108, 8, 108, r);
+  ctx.arcTo(8, 108, 8, 8, r);
+  ctx.arcTo(8, 8, 504, 8, r);
+  ctx.closePath();
   ctx.fillStyle = 'rgba(26,16,63,.88)';
-  roundRect(8, 8, 496, 100, 26);
   ctx.fill();
   ctx.strokeStyle = '#ffd447';
   ctx.lineWidth = 5;
@@ -308,11 +380,48 @@ export interface BuildingView {
   label: Sprite;
 }
 
+/** Facade descriptor: outward normal and the axis the windows run along. */
+interface Facade {
+  /** Unit outward normal in tile space. */
+  nx: number;
+  nz: number;
+  /** Half-extent of the building along the facade's normal. */
+  depth: number;
+  /** Width of the facade. */
+  width: number;
+  /** Rotation of a plane whose +z faces outward. */
+  rot: number;
+}
+
+function facadesOf(w: number, d: number): Facade[] {
+  return [
+    { nx: 0, nz: 1, depth: d / 2, width: w, rot: 0 },
+    { nx: 0, nz: -1, depth: d / 2, width: w, rot: Math.PI },
+    { nx: 1, nz: 0, depth: w / 2, width: d, rot: Math.PI / 2 },
+    { nx: -1, nz: 0, depth: w / 2, width: d, rot: -Math.PI / 2 },
+  ];
+}
+
 function buildBuildings(parent: Group): BuildingView[] {
   const rand = mulberry32(1337);
   const bags: GeoBag = new Map();
   const views: BuildingView[] = [];
   const signGroup = new Group();
+
+  const wallOpts = (ao: number): BoxOpts => ({
+    map: 'wall',
+    vertexColors: true,
+    seeThrough: true,
+    ao,
+    round: 0.07,
+  });
+  const trimOpts = (ao: number): BoxOpts => ({ vertexColors: true, seeThrough: true, ao });
+  const roofOpts = (ao: number): BoxOpts => ({
+    map: 'roof',
+    vertexColors: true,
+    seeThrough: true,
+    ao,
+  });
 
   for (const b of BUILDINGS) {
     const w = b.w;
@@ -321,83 +430,145 @@ function buildBuildings(parent: Group): BuildingView[] {
     const cz = b.y + d / 2;
     const base = CURB;
     const body = vary(b.color, 1, rand);
-    const front = b.face === 'down' ? 1 : -1; // +z = south
+    // Window frames, sills and cornices are painted woodwork, not a tint of
+    // the wall: a near-white trim is what makes the facade detail read at all.
+    const trim = vary('#f2eee4', 0.6, rand);
+    // Cornices and parapets are masonry, a shade warmer and darker than the
+    // painted window trim, so the two do not merge into one white blur.
+    const cornice = vary('#ddd6c8', 0.5, rand);
+    const street = b.face === 'down' ? 1 : -1; // +z is south
+    const H = b.height;
 
-    // Main volume, with an occasional setback tower for a varied skyline.
-    const tall = b.height > 4.4 && rand() < 0.55;
-    const mainH = tall ? b.height * 0.72 : b.height;
-    roundBox(bags, body, w, mainH, d, cx, base + mainH / 2, cz, 0.08);
+    /* ---- main volume, with an occasional setback tower ---- */
+    const tall = b.floors >= 5 && rand() < 0.6;
+    const mainH = tall ? GROUND_H + (b.floors - 3) * FLOOR_H : H;
+    box(bags, body, w, mainH, d, cx, base + mainH / 2, cz, wallOpts(base));
+
+    // Cornice at the top of the main volume — catches the light and stops the
+    // silhouette reading as a bare extruded rectangle.
+    box(bags, cornice, w + 0.14, 0.12, d + 0.14, cx, base + mainH - 0.06, cz, trimOpts(base));
+
+    let towerW = 0;
+    let towerD = 0;
     if (tall) {
-      const tw = w * 0.62;
-      const td = d * 0.7;
-      roundBox(bags, body, tw, b.height - mainH, td, cx, base + mainH + (b.height - mainH) / 2, cz, 0.08);
+      towerW = w * 0.66;
+      towerD = d * 0.72;
+      box(bags, body, towerW, H - mainH, towerD, cx, base + mainH + (H - mainH) / 2, cz, wallOpts(base));
+      box(bags, cornice, towerW + 0.12, 0.12, towerD + 0.12, cx, base + H - 0.06, cz, trimOpts(base));
     }
 
-    // Roof slab + a little rooftop clutter.
-    const roofY = base + (tall ? b.height : mainH);
-    const roofW = tall ? w * 0.62 + 0.12 : w + 0.12;
-    const roofD = tall ? d * 0.7 + 0.12 : d + 0.12;
-    box(bags, b.roofColor, roofW, 0.16, roofD, cx, roofY + 0.08, cz);
-    if (rand() < 0.7) {
-      box(bags, PALETTE.metal, 0.5, 0.34, 0.5, cx + (rand() - 0.5) * (roofW - 1), roofY + 0.33, cz + (rand() - 0.5) * (roofD - 0.9));
+    /* ---- parapet roof ---- */
+    const roofW = tall ? towerW : w;
+    const roofD = tall ? towerD : d;
+    box(bags, b.roofColor, roofW + 0.1, 0.1, roofD + 0.1, cx, base + H + 0.05, cz, roofOpts(base));
+    for (const [ox, oz, pw, pd] of [
+      [0, roofD / 2, roofW + 0.1, 0.14],
+      [0, -roofD / 2, roofW + 0.1, 0.14],
+      [roofW / 2, 0, 0.14, roofD + 0.1],
+      [-roofW / 2, 0, 0.14, roofD + 0.1],
+    ] as const) {
+      box(bags, cornice, pw, 0.28, pd, cx + ox, base + H + 0.24, cz + oz, trimOpts(base));
+    }
+    // Rooftop clutter: plant, water tank, stair head, antenna.
+    if (rand() < 0.75) {
+      box(bags, PALETTE.metal, 0.55, 0.38, 0.55, cx + (rand() - 0.5) * (roofW - 1.1), base + H + 0.29, cz + (rand() - 0.5) * (roofD - 1), trimOpts(base));
+    }
+    if (rand() < 0.4) {
+      box(bags, trim, 0.7, 0.6, 0.7, cx - roofW * 0.25, base + H + 0.4, cz + roofD * 0.2, trimOpts(base));
     }
     if (rand() < 0.35) {
-      box(bags, PALETTE.darkMetal, 0.09, 1.1, 0.09, cx + roofW / 2 - 0.35, roofY + 0.7, cz);
+      box(bags, PALETTE.darkMetal, 0.08, 1.3, 0.08, cx + roofW / 2 - 0.35, base + H + 0.75, cz, trimOpts(base));
     }
 
-    // Windows: a row per floor on the street facade and on the back.
-    const cols = Math.max(2, Math.round(w / 0.95));
-    const gap = w / cols;
-    for (let f = 1; f < b.floors; f++) {
-      const y = base + f * 1.15 + 0.28;
-      if (y + 0.4 > roofY) break;
-      for (let i = 0; i < cols; i++) {
-        const x = b.x + gap * (i + 0.5);
-        box(bags, PALETTE.window, gap * 0.52, 0.62, 0.08, x, y, cz + front * (d / 2 + 0.01));
-        box(bags, PALETTE.window, gap * 0.52, 0.62, 0.08, x, y, cz - front * (d / 2 + 0.01));
+    /* ---- windows on every facade ---- */
+    const glassOpts: BoxOpts = { vertexColors: true, seeThrough: true, shade: 1, roughness: 0.14 };
+    for (const f of facadesOf(w, d)) {
+      const surfX = cx + f.nx * f.depth;
+      const surfZ = cz + f.nz * f.depth;
+      const isStreet = f.nz === street && f.nx === 0;
+      const cols = Math.max(1, Math.round(f.width / 1.25));
+      const gap = f.width / cols;
+      // Along-facade unit vector (perpendicular to the normal, in the ground plane).
+      const ax = f.nz;
+      const az = -f.nx;
+      // Thickness across vs along the facade, so one call site works for both
+      // the north/south walls and the east/west walls.
+      const across = (v: number) => (f.nx === 0 ? v : 0.12);
+      const along = (v: number) => (f.nx === 0 ? 0.12 : v);
+
+      for (let floor = 1; floor < b.floors; floor++) {
+        const y = base + GROUND_H + (floor - 1) * FLOOR_H + FLOOR_H * 0.5;
+        if (y + 0.5 > base + mainH) break;
+        for (let i = 0; i < cols; i++) {
+          const t = -f.width / 2 + gap * (i + 0.5);
+          const px = surfX + ax * t;
+          const pz = surfZ + az * t;
+          const ww = Math.min(0.56, gap * 0.42);
+          const wh = 0.52;
+          // Casement frame, then the pane standing slightly proud of it: two
+          // different sizes at two different depths, so no two faces are ever
+          // coplanar and nothing can z-fight.
+          box(bags, trim, across(ww + 0.11), wh + 0.11, along(ww + 0.11), px + f.nx * 0.02, y, pz + f.nz * 0.02, trimOpts(base));
+          box(bags, PALETTE.window, across(ww), wh, along(ww), px + f.nx * 0.06, y, pz + f.nz * 0.06, glassOpts);
+          // Sill.
+          box(bags, trim, across(ww + 0.2), 0.07, along(ww + 0.2), px + f.nx * 0.07, y - wh / 2 - 0.09, pz + f.nz * 0.07, trimOpts(base));
+        }
+        // A balcony every so often, only away from the shopfront.
+        if (!isStreet && f.width > 2.4 && rand() < 0.28) {
+          box(bags, trim, f.nx === 0 ? f.width * 0.5 : 0.5, 0.1, f.nx === 0 ? 0.5 : f.width * 0.5, surfX + f.nx * 0.25, y - 0.42, surfZ + f.nz * 0.25, trimOpts(base));
+          box(bags, trim, f.nx === 0 ? f.width * 0.5 : 0.08, 0.34, f.nx === 0 ? 0.08 : f.width * 0.5, surfX + f.nx * 0.48, y - 0.2, surfZ + f.nz * 0.48, trimOpts(base));
+        }
       }
-      // Side windows on wide buildings.
-      if (d > 2.5) {
-        box(bags, PALETTE.window, 0.08, 0.62, d * 0.4, b.x + 0.01, y, cz);
-        box(bags, PALETTE.window, 0.08, 0.62, d * 0.4, b.x + w - 0.01, y, cz);
+
+      /* ---- ground floor ---- */
+      if (isStreet) {
+        // Shopfront glazing, door, awning, sign.
+        box(bags, PALETTE.window, across(w * 0.62), 1.15, along(w * 0.62), surfX + f.nx * 0.05, base + 1.0, surfZ + f.nz * 0.05, glassOpts);
+        box(bags, trim, across(w * 0.68), 0.14, along(w * 0.68), surfX + f.nx * 0.09, base + 0.35, surfZ + f.nz * 0.09, trimOpts(base));
+        box(bags, '#4a3527', across(0.66), 1.5, along(0.66), surfX + f.nx * 0.07 + ax * (-w * 0.32 + 0.45), base + 0.75, surfZ + f.nz * 0.07 + az * (-w * 0.32 + 0.45), trimOpts(base));
+
+        const stripes = Math.max(3, Math.round(w / 0.5));
+        const stripeW = (w * 0.88) / stripes;
+        for (let i = 0; i < stripes; i++) {
+          const t = -w * 0.44 + stripeW * (i + 0.5);
+          box(bags, i % 2 ? '#f6f2e8' : b.roofColor, f.nx === 0 ? stripeW : 0.5, 0.1, f.nx === 0 ? 0.5 : stripeW, surfX + f.nx * 0.26 + ax * t, base + 1.78, surfZ + f.nz * 0.26 + az * t, trimOpts(base));
+        }
+        // Awning brackets.
+        for (const s of [-1, 1]) {
+          box(bags, PALETTE.darkMetal, f.nx === 0 ? 0.07 : 0.42, 0.07, f.nx === 0 ? 0.42 : 0.07, surfX + f.nx * 0.22 + ax * s * w * 0.42, base + 1.72, surfZ + f.nz * 0.22 + az * s * w * 0.42, trimOpts(base));
+        }
+
+        const signW = Math.min(w * 0.9, 3.6);
+        const signMesh = new Mesh(
+          new PlaneGeometry(signW, signW / 4.2),
+          new MeshBasicMaterial({ map: signTexture(b.name, b.emoji) }),
+        );
+        signMesh.position.set(surfX + f.nx * 0.06, base + 2.06, surfZ + f.nz * 0.06);
+        signMesh.rotation.y = f.rot;
+        signGroup.add(signMesh);
+      } else {
+        // Plain ground floor elsewhere: a service door and low windows.
+        const gCols = Math.max(1, Math.round(f.width / 1.6));
+        const gGap = f.width / gCols;
+        for (let i = 0; i < gCols; i++) {
+          const t = -f.width / 2 + gGap * (i + 0.5);
+          const ww = Math.min(0.5, gGap * 0.36);
+          box(bags, trim, across(ww + 0.11), 0.86, along(ww + 0.11), surfX + f.nx * 0.02 + ax * t, base + 1.2, surfZ + f.nz * 0.02 + az * t, trimOpts(base));
+          box(bags, PALETTE.window, across(ww), 0.74, along(ww), surfX + f.nx * 0.06 + ax * t, base + 1.2, surfZ + f.nz * 0.06 + az * t, glassOpts);
+        }
+        if (rand() < 0.5) {
+          box(bags, PALETTE.darkMetal, across(0.6), 1.3, along(0.6), surfX + f.nx * 0.05 + ax * (f.width * 0.32), base + 0.65, surfZ + f.nz * 0.05 + az * (f.width * 0.32), trimOpts(base));
+        }
       }
     }
-
-    // Ground floor: shop window, door, awning.
-    const fz = cz + front * (d / 2 + 0.02);
-    box(bags, PALETTE.window, w * 0.66, 0.78, 0.06, cx, base + 0.72, fz);
-    box(bags, '#4a3527', 0.62, 1.0, 0.1, cx - w * 0.34 + 0.36, base + 0.5, fz);
-    for (let i = 0; i < Math.max(2, Math.round(w / 0.55)); i++) {
-      const stripeW = w * 0.86 / Math.max(2, Math.round(w / 0.55));
-      box(
-        bags,
-        i % 2 ? '#f6f2e8' : b.roofColor,
-        stripeW,
-        0.08,
-        0.44,
-        b.x + w * 0.07 + stripeW * (i + 0.5),
-        base + 1.32,
-        fz + front * 0.2,
-      );
-    }
-
-    // The sign: an unlit quad on the facade — this is what students read.
-    const signW = Math.min(w * 0.92, 3.6);
-    const signMesh = new Mesh(
-      new PlaneGeometry(signW, signW / 4),
-      new MeshBasicMaterial({ map: signTexture(b.name, b.emoji), transparent: false }),
-    );
-    signMesh.position.set(cx, base + 1.72, fz + front * 0.03);
-    if (front < 0) signMesh.rotation.y = Math.PI;
-    signGroup.add(signMesh);
 
     const label = labelSprite(b);
-    label.position.set(cx, base + b.height + 1.15, cz);
+    label.position.set(cx, base + H + 1.3, cz);
     signGroup.add(label);
     views.push({ building: b, label });
   }
 
-  flush(bags, parent, true, true, true);
+  flush(bags, parent);
   parent.add(signGroup);
   return views;
 }
@@ -407,15 +578,6 @@ function buildBuildings(parent: Group): BuildingView[] {
  * ------------------------------------------------------------------ */
 
 const dummy = new Object3D();
-
-function instanced(geo: BufferGeometry, color: string, count: number, parent: Group): InstancedMesh {
-  const m = new InstancedMesh(geo, mat(color, { flat: true }), count);
-  m.castShadow = true;
-  m.receiveShadow = true;
-  m.instanceMatrix.setUsage(35044 /* StaticDrawUsage */);
-  parent.add(m);
-  return m;
-}
 
 interface TreeSpot {
   x: number;
@@ -428,33 +590,31 @@ function treeSpots(): TreeSpot[] {
   const rand = mulberry32(7);
   const spots: TreeSpot[] = [];
   const blocked = (x: number, z: number) =>
-    BUILDINGS.some((b) => x > b.x - 0.6 && x < b.x + b.w + 0.6 && z > b.y - 0.6 && z < b.y + b.h + 0.6);
+    BUILDINGS.some(
+      (b) => x > b.x - 0.7 && x < b.x + b.w + 0.7 && z > b.y - 0.7 && z < b.y + b.h + 0.7,
+    );
 
-  // Park trees.
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 30; i++) {
     const x = 0.6 + rand() * (PARK.w - 1.2);
     const z = 0.6 + rand() * (PARK.h - 1.2);
     if (x > 1.0 && x < 3.2 && z > 1.4 && z < 3.0) continue; // keep the pond clear
-    spots.push({ x, z, s: 0.85 + rand() * 0.5, kind: Math.floor(rand() * 3) });
+    spots.push({ x, z, s: 0.9 + rand() * 0.6, kind: Math.floor(rand() * 3) });
   }
-  // Trees inside the blocks (the green courtyards you see from above).
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 420; i++) {
     const x = rand() * GW;
     const z = rand() * GH;
-    const tx = Math.floor(x);
-    const tz = Math.floor(z);
-    if (isRoad(tx, tz)) continue;
+    if (isRoad(Math.floor(x), Math.floor(z))) continue;
     if (x < PARK.w && z < PARK.h) continue;
     if (blocked(x, z)) continue;
-    spots.push({ x, z, s: 0.7 + rand() * 0.6, kind: Math.floor(rand() * 3) });
+    spots.push({ x, z, s: 0.75 + rand() * 0.65, kind: Math.floor(rand() * 3) });
   }
   // Street trees along the kerbs.
   for (const r of HROADS) {
-    for (let x = 1.5; x < GW; x += 3) {
+    for (let x = 1.5; x < GW; x += 3.5) {
       if (vColSet.has(Math.floor(x))) continue;
-      for (const z of [r.rows[0] - 0.5, r.rows[1] + 1.5]) {
+      for (const z of [r.rows[0] - 0.5, r.rows[ROAD_W - 1] + 1.5]) {
         if (z < 0 || z > GH || blocked(x, z)) continue;
-        spots.push({ x, z, s: 0.75 + rand() * 0.25, kind: 0 });
+        spots.push({ x, z, s: 0.85 + rand() * 0.25, kind: 0 });
       }
     }
   }
@@ -465,70 +625,99 @@ function buildVegetation(parent: Group): void {
   const rand = mulberry32(21);
   const spots = treeSpots();
 
-  const trunkGeo = new CylinderGeometry(0.09, 0.13, 1, 6);
+  const trunkGeo = new CylinderGeometry(0.08, 0.14, 1, 7);
   trunkGeo.translate(0, 0.5, 0);
-  const trunks = instanced(trunkGeo, PALETTE.trunk, spots.length, parent);
+  const trunks = new InstancedMesh(
+    trunkGeo,
+    mat(PALETTE.trunk, { flat: true, roughness: 1 }),
+    spots.length,
+  );
+  trunks.castShadow = true;
+  trunks.receiveShadow = true;
+  parent.add(trunks);
 
-  const leafGeos = [
-    new IcosahedronGeometry(0.62, 0),
-    new CylinderGeometry(0, 0.72, 1.5, 7),
-    new IcosahedronGeometry(0.52, 1),
+  // Three species, each built from two stacked blobs so canopies read as
+  // volumes rather than single spheres.
+  const canopies: { geo: BufferGeometry; color: string; lift: number }[] = [
+    { geo: new IcosahedronGeometry(0.66, 0), color: PALETTE.leafA, lift: 1.05 },
+    { geo: new ConeGeometry(0.72, 1.7, 8), color: PALETTE.leafC, lift: 1.35 },
+    { geo: new IcosahedronGeometry(0.6, 0), color: PALETTE.leafB, lift: 1.0 },
   ];
-  const leafColors = [PALETTE.leafA, PALETTE.leafB, PALETTE.leafC];
   const buckets: TreeSpot[][] = [[], [], []];
   spots.forEach((s) => buckets[s.kind].push(s));
 
   spots.forEach((s, i) => {
     dummy.position.set(s.x, CURB, s.z);
-    dummy.scale.set(s.s, s.s * (0.9 + rand() * 0.4), s.s);
+    dummy.scale.set(s.s, s.s * (0.9 + rand() * 0.5), s.s);
     dummy.rotation.set(0, rand() * Math.PI, 0);
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
   });
   trunks.instanceMatrix.needsUpdate = true;
 
-  buckets.forEach((bucket, k) => {
+  canopies.forEach((c, k) => {
+    const bucket = buckets[k];
     if (!bucket.length) return;
-    const mesh = instanced(leafGeos[k], leafColors[k], bucket.length, parent);
-    bucket.forEach((s, i) => {
-      const h = k === 1 ? 1.15 : 1.05;
-      dummy.position.set(s.x, CURB + s.s * h, s.z);
-      dummy.scale.setScalar(s.s * (0.9 + rand() * 0.35));
-      dummy.rotation.set(0, rand() * Math.PI, 0);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
+    // Two layers per species: a big lower blob and a smaller crown.
+    for (const layer of [0, 1]) {
+      const mesh = new InstancedMesh(
+        c.geo,
+        mat(layer ? vary(c.color, 2, mulberry32(k + 5)) : c.color, {
+          flat: true,
+          roughness: 1,
+        }),
+        bucket.length,
+      );
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      bucket.forEach((s, i) => {
+        const scale = s.s * (layer ? 0.66 : 1) * (0.92 + rand() * 0.3);
+        dummy.position.set(s.x, CURB + s.s * (c.lift + layer * 0.55), s.z);
+        dummy.scale.setScalar(scale);
+        dummy.rotation.set(rand() * 0.3, rand() * Math.PI, rand() * 0.3);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      parent.add(mesh);
+    }
   });
 }
 
 function buildStreetProps(parent: Group): void {
   const bags: GeoBag = new Map();
+  const trim: BoxOpts = { vertexColors: true, ao: CURB };
+  const half = ROAD_W / 2;
+
   // Lamp posts on every corner of every block.
   for (const it of INTERSECTIONS) {
     for (const [dx, dz] of [
-      [-1.9, -1.9],
-      [1.9, -1.9],
-      [-1.9, 1.9],
-      [1.9, 1.9],
+      [-half - 0.6, -half - 0.6],
+      [half + 0.6, -half - 0.6],
+      [-half - 0.6, half + 0.6],
+      [half + 0.6, half + 0.6],
     ] as const) {
       const x = it.cx + dx;
       const z = it.cy + dz;
-      box(bags, PALETTE.darkMetal, 0.1, 2.6, 0.1, x, CURB + 1.3, z);
-      box(bags, PALETTE.darkMetal, 0.5, 0.08, 0.12, x + Math.sign(dx) * -0.22, CURB + 2.6, z);
-      box(bags, PALETTE.windowLit, 0.34, 0.1, 0.2, x + Math.sign(dx) * -0.44, CURB + 2.54, z);
+      box(bags, PALETTE.darkMetal, 0.12, 3.1, 0.12, x, CURB + 1.55, z, { ...trim, round: 0.05 });
+      box(bags, PALETTE.darkMetal, 0.62, 0.1, 0.14, x - Math.sign(dx) * 0.3, CURB + 3.1, z, trim);
+      box(bags, PALETTE.windowLit, 0.4, 0.12, 0.24, x - Math.sign(dx) * 0.56, CURB + 3.02, z, {
+        vertexColors: true,
+        shade: 1,
+      });
     }
   }
-  // Benches and bins along Main Street and River Road.
+
+  // Benches, bins and bus stops along the main streets.
   for (const r of [HROADS[0], HROADS[2]]) {
-    for (let x = 2.5; x < GW; x += 5.5) {
+    for (let x = 2.5; x < GW; x += 6) {
       if (vColSet.has(Math.floor(x))) continue;
-      const z = r.rows[1] + 1.5;
-      box(bags, '#a5764a', 1.3, 0.09, 0.42, x, CURB + 0.42, z);
-      box(bags, '#a5764a', 1.3, 0.42, 0.09, x, CURB + 0.62, z - 0.18);
-      box(bags, PALETTE.darkMetal, 0.09, 0.42, 0.42, x - 0.55, CURB + 0.21, z);
-      box(bags, PALETTE.darkMetal, 0.09, 0.42, 0.42, x + 0.55, CURB + 0.21, z);
-      box(bags, '#4f7f6a', 0.34, 0.5, 0.34, x + 1.5, CURB + 0.25, z);
+      const z = r.rows[ROAD_W - 1] + 1.5;
+      box(bags, '#a5764a', 1.4, 0.1, 0.46, x, CURB + 0.45, z, { ...trim, round: 0.04 });
+      box(bags, '#a5764a', 1.4, 0.46, 0.1, x, CURB + 0.68, z - 0.2, { ...trim, round: 0.04 });
+      box(bags, PALETTE.darkMetal, 0.1, 0.45, 0.46, x - 0.6, CURB + 0.22, z, trim);
+      box(bags, PALETTE.darkMetal, 0.1, 0.45, 0.46, x + 0.6, CURB + 0.22, z, trim);
+      box(bags, '#4f7f6a', 0.36, 0.55, 0.36, x + 1.7, CURB + 0.27, z, { ...trim, round: 0.05 });
     }
   }
   flush(bags, parent);
@@ -536,15 +725,16 @@ function buildStreetProps(parent: Group): void {
 
 function buildPark(parent: Group): void {
   const bags: GeoBag = new Map();
-  box(bags, PALETTE.park, PARK.w - 0.2, 0.04, PARK.h - 0.2, PARK.w / 2, CURB + 0.03, PARK.h / 2);
-  // Pond + fountain.
-  box(bags, PALETTE.water, 2.1, 0.08, 1.5, 2.05, CURB + 0.02, 2.2);
-  box(bags, PALETTE.curb, 2.3, 0.1, 1.7, 2.05, CURB + 0.01, 2.2);
-  box(bags, '#e8e4dc', 0.4, 0.6, 0.4, 3.7, CURB + 0.3, 1.0);
-  box(bags, '#dfe9ef', 0.9, 0.12, 0.9, 3.7, CURB + 0.62, 1.0);
-  // Paths.
-  box(bags, '#cfc6ae', PARK.w - 0.6, 0.02, 0.55, PARK.w / 2, CURB + 0.05, 4.0);
-  box(bags, '#cfc6ae', 0.55, 0.02, PARK.h - 1.4, 4.1, CURB + 0.05, PARK.h / 2);
+  const turf: BoxOpts = { map: 'grass', vertexColors: true, shade: 1 };
+  const stone: BoxOpts = { map: 'paving', vertexColors: true, shade: 1 };
+
+  box(bags, PALETTE.park, PARK.w - 0.2, 0.05, PARK.h - 0.2, PARK.w / 2, CURB + 0.035, PARK.h / 2, turf);
+  box(bags, PALETTE.curb, 2.4, 0.12, 1.8, 2.05, CURB + 0.03, 2.2, stone);
+  box(bags, PALETTE.water, 2.1, 0.09, 1.5, 2.05, CURB + 0.06, 2.2, { vertexColors: true, shade: 1, roughness: 0.15 });
+  box(bags, '#e8e4dc', 0.44, 0.7, 0.44, 3.7, CURB + 0.35, 1.0, { vertexColors: true, ao: CURB, round: 0.06 });
+  box(bags, '#dfe9ef', 0.95, 0.14, 0.95, 3.7, CURB + 0.72, 1.0, { vertexColors: true, ao: CURB });
+  box(bags, '#cfc6ae', PARK.w - 0.6, 0.03, 0.6, PARK.w / 2, CURB + 0.06, 4.0, stone);
+  box(bags, '#cfc6ae', 0.6, 0.03, PARK.h - 1.4, 4.1, CURB + 0.06, PARK.h / 2, stone);
   flush(bags, parent, true, true);
 }
 
@@ -565,7 +755,7 @@ export class City {
     buildVegetation(this.group);
     buildStreetProps(this.group);
 
-    const geo = new CylinderGeometry(0, 0.55, 1.1, 4);
+    const geo = new ConeGeometry(0.55, 1.1, 4);
     geo.rotateX(Math.PI);
     this.hintMarker = new Mesh(geo, new MeshBasicMaterial({ color: '#ffd447' }));
     this.hintMarker.visible = false;
@@ -590,25 +780,26 @@ export class City {
       const b = v.building;
       const dx = b.x + b.w / 2 - playerX;
       const dz = b.y + b.h / 2 - playerZ;
-      const d = dx * dx + dz * dz;
-      if (d > 49) continue;
-      if (d < dA) {
+      const dist = dx * dx + dz * dz;
+      if (dist > 64) continue;
+      if (dist < dA) {
         dB = dA;
         bestB = bestA;
-        dA = d;
+        dA = dist;
         bestA = v;
-      } else if (d < dB) {
-        dB = d;
+      } else if (dist < dB) {
+        dB = dist;
         bestB = v;
       }
     }
     if (bestA) bestA.label.visible = true;
     if (bestB) bestB.label.visible = true;
+
     if (hintTarget) {
       this.hintMarker.visible = true;
       this.hintMarker.position.set(
         hintTarget.x + hintTarget.w / 2,
-        CURB + hintTarget.height + 1.9 + Math.sin(time * 3) * 0.18,
+        CURB + hintTarget.height + 2.1 + Math.sin(time * 3) * 0.18,
         hintTarget.y + hintTarget.h / 2,
       );
       this.hintMarker.rotation.y = time * 1.4;

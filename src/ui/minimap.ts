@@ -20,7 +20,20 @@ export class Minimap {
     this.sy = canvas.height / GH;
   }
 
-  draw(found: Set<string>, npcs: Npc[], playerX: number, playerZ: number, hint: Building | null): void {
+  /**
+   * Always drawn north-up, whatever the camera is doing. A rotating map would
+   * defeat the point: reading a fixed map and then walking the route in 3D is
+   * the skill the directions quests test. The compass needle shows which way
+   * the camera is looking instead.
+   */
+  draw(
+    found: Set<string>,
+    npcs: Npc[],
+    playerX: number,
+    playerZ: number,
+    hint: Building | null,
+    heading = 0,
+  ): void {
     const { ctx, sx, sy } = this;
     ctx.fillStyle = '#9cbf78';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
@@ -59,5 +72,42 @@ export class Minimap {
     ctx.arc(playerX * sx, playerZ * sy, 3.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    this.drawCompass(heading);
+  }
+
+  /** Small N-up compass whose needle tracks the camera. */
+  private drawCompass(heading: number): void {
+    const { ctx } = this;
+    const r = 15;
+    const cx = this.canvas.width - r - 6;
+    const cy = r + 6;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(20,10,50,.72)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.75)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.translate(cx, cy);
+    // heading 0 means the camera looks north (towards −z, i.e. up the map).
+    ctx.rotate(-heading);
+    ctx.beginPath();
+    ctx.moveTo(0, -r + 4);
+    ctx.lineTo(4.5, 3);
+    ctx.lineTo(0, 0.5);
+    ctx.lineTo(-4.5, 3);
+    ctx.closePath();
+    ctx.fillStyle = '#ff5468';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = '900 9px Nunito, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('N', cx, cy - r + 8.5);
+    ctx.textAlign = 'left';
   }
 }

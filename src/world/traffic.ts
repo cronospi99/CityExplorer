@@ -18,7 +18,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { GH, GW, HROADS, INTERSECTIONS, VROADS } from './layout';
+import { GH, GW, HROADS, INTERSECTIONS, ROAD_W, VROADS, laneOffsets } from './layout';
 import { PALETTE, mat } from '../render/palette';
 import { mulberry32 } from '../core/rng';
 import { CURB } from './city';
@@ -40,7 +40,7 @@ export function lightState(time: number, vi: number, hi: number, axis: 'h' | 'v'
 interface Vehicle {
   kind: 'car' | 'bus';
   axis: 'h' | 'v';
-  /** Lane index in tiles. */
+  /** Centre of the lane, in tiles (not a tile index — roads are 3 wide). */
   lane: number;
   dir: 1 | -1;
   /** Position along the axis, in tiles. */
@@ -122,7 +122,7 @@ export class Traffic {
         this.vehicles.push({
           kind,
           axis: 'h',
-          lane: east ? r.rows[1] : r.rows[0],
+          lane: r.rows[0] + (east ? laneOffsets[1] : laneOffsets[0]),
           dir: east ? 1 : -1,
           pos: rand() * GW,
           speed: 1.9 + rand() * 1.3,
@@ -146,7 +146,7 @@ export class Traffic {
         this.vehicles.push({
           kind,
           axis: 'v',
-          lane: south ? r.cols[0] : r.cols[1],
+          lane: r.cols[0] + (south ? laneOffsets[0] : laneOffsets[1]),
           dir: south ? 1 : -1,
           pos: rand() * GH,
           speed: 1.7 + rand() * 1.2,
@@ -172,8 +172,8 @@ export class Traffic {
 
     for (const it of INTERSECTIONS) {
       const specs: { x: number; z: number; axis: 'h' | 'v'; rot: number }[] = [
-        { x: it.cx + 1.75, z: it.cy - 1.75, axis: 'h', rot: 0 },
-        { x: it.cx - 1.75, z: it.cy + 1.75, axis: 'v', rot: Math.PI / 2 },
+        { x: it.cx + ROAD_W / 2 + 0.4, z: it.cy - ROAD_W / 2 - 0.4, axis: 'h', rot: 0 },
+        { x: it.cx - ROAD_W / 2 - 0.4, z: it.cy + ROAD_W / 2 + 0.4, axis: 'v', rot: Math.PI / 2 },
       ];
       for (const s of specs) {
         const pole = new CylinderGeometry(0.07, 0.07, 2.9, 6);
@@ -204,14 +204,14 @@ export class Traffic {
     if (v.axis === 'h') {
       for (let vi = 0; vi < VROADS.length; vi++) {
         const c = VROADS[vi].cols;
-        const line = v.dir > 0 ? c[0] - 0.55 : c[1] + 1.55;
+        const line = v.dir > 0 ? c[0] - 0.55 : c[0] + ROAD_W + 0.55;
         const d = (line - v.pos) * v.dir;
         if (d > -0.15 && d < best && lightState(time, vi, v.hi, 'h') !== 'g') best = d;
       }
     } else {
       for (let hi = 0; hi < HROADS.length; hi++) {
         const rows = HROADS[hi].rows;
-        const line = v.dir > 0 ? rows[0] - 0.55 : rows[1] + 1.55;
+        const line = v.dir > 0 ? rows[0] - 0.55 : rows[0] + ROAD_W + 0.55;
         const d = (line - v.pos) * v.dir;
         if (d > -0.15 && d < best && lightState(time, v.vi, hi, 'v') !== 'g') best = d;
       }
@@ -235,7 +235,7 @@ export class Traffic {
       }
       if (!stop) {
         // Brake for a pedestrian standing in the lane.
-        const laneC = v.lane + 0.5;
+        const laneC = v.lane;
         const perp = v.axis === 'h' ? playerZ : playerX;
         const along = v.axis === 'h' ? playerX : playerZ;
         const ahead = (along - v.pos) * v.dir;
@@ -248,7 +248,7 @@ export class Traffic {
         if (v.pos < -4) v.pos = span;
       }
 
-      const laneC = v.lane + 0.5;
+      const laneC = v.lane;
       if (v.axis === 'h') {
         v.mesh.position.set(v.pos, 0, laneC);
         v.mesh.rotation.y = v.dir > 0 ? 0 : Math.PI;

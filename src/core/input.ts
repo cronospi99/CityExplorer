@@ -11,6 +11,12 @@ export interface Axis {
   z: number;
 }
 
+export interface InputHandlers {
+  /** Drag deltas in pixels while orbiting the camera. */
+  onOrbit?(dx: number, dy: number): void;
+  onOrbitEnd?(): void;
+}
+
 export class Input {
   private keys = new Set<string>();
   private interactQueued = false;
@@ -21,7 +27,10 @@ export class Input {
   private touchAxis: Axis = { x: 0, z: 0 };
   private enabled = true;
 
-  constructor(root: HTMLElement) {
+  private dragId: number | null = null;
+  private dragLast = { x: 0, y: 0 };
+
+  constructor(root: HTMLElement, private handlers: InputHandlers = {}) {
     this.stick = root.querySelector('#stick');
     this.knob = root.querySelector('#stickKnob');
 
@@ -45,6 +54,31 @@ export class Input {
     root.querySelector('#actBtn')?.addEventListener('click', () => {
       this.interactQueued = true;
     });
+
+    // Drag anywhere on the 3D view to orbit. The touch thumbstick sits above
+    // the canvas in the stacking order, so a thumb on the left of a phone
+    // screen still walks instead of spinning the camera.
+    const canvas = root.querySelector<HTMLCanvasElement>('#scene');
+    if (canvas) {
+      canvas.addEventListener('pointerdown', (e) => {
+        this.dragId = e.pointerId;
+        this.dragLast = { x: e.clientX, y: e.clientY };
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== this.dragId) return;
+        this.handlers.onOrbit?.(e.clientX - this.dragLast.x, e.clientY - this.dragLast.y);
+        this.dragLast = { x: e.clientX, y: e.clientY };
+      });
+      const end = (e: PointerEvent) => {
+        if (e.pointerId !== this.dragId) return;
+        this.dragId = null;
+        this.handlers.onOrbitEnd?.();
+      };
+      canvas.addEventListener('pointerup', end);
+      canvas.addEventListener('pointercancel', end);
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
   }
 
   setEnabled(on: boolean): void {

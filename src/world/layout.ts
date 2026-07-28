@@ -6,32 +6,43 @@
  * so one tile is one world unit and every gameplay rule from the original
  * 2D prototype (sidewalk-only walking, crosswalks, block counting for the
  * "give me directions" quests) survives the port unchanged.
+ *
+ * Roads are ROAD_W tiles wide: two traffic lanes plus the margin a real
+ * street has. Widening them here is safe — intersections, crossings, lane
+ * centres and the minimap are all derived from these tables, never hard-coded.
  */
 
+/** Width of every road, in tiles. */
+export const ROAD_W = 3;
+
 /** Grid width / height in tiles. */
-export const GW = 44;
-export const GH = 39;
+export const GW = 47;
+export const GH = 43;
 
 export interface HRoad {
-  rows: [number, number];
+  /** Tile rows covered by the carriageway, north to south. */
+  rows: number[];
   name: string;
 }
 export interface VRoad {
-  cols: [number, number];
+  /** Tile columns covered by the carriageway, west to east. */
+  cols: number[];
   name: string;
 }
 
+const span = (start: number): number[] => Array.from({ length: ROAD_W }, (_, i) => start + i);
+
 export const HROADS: HRoad[] = [
-  { rows: [5, 6], name: 'Main Street' },
-  { rows: [14, 15], name: 'Oak Street' },
-  { rows: [23, 24], name: 'River Road' },
-  { rows: [32, 33], name: 'Market Street' },
+  { rows: span(5), name: 'Main Street' },
+  { rows: span(15), name: 'Oak Street' },
+  { rows: span(25), name: 'River Road' },
+  { rows: span(35), name: 'Market Street' },
 ];
 
 export const VROADS: VRoad[] = [
-  { cols: [5, 6], name: '1st Avenue' },
-  { cols: [18, 19], name: 'Victory Avenue' },
-  { cols: [31, 32], name: 'Llama Boulevard' },
+  { cols: span(5), name: '1st Avenue' },
+  { cols: span(19), name: 'Victory Avenue' },
+  { cols: span(33), name: 'Llama Boulevard' },
 ];
 
 export const hRowSet = new Set<number>(HROADS.flatMap((r) => r.rows));
@@ -49,6 +60,16 @@ export function isSidewalk(tx: number, ty: number): boolean {
   return isRoadN(tx - 1, ty) || isRoadN(tx + 1, ty) || isRoadN(tx, ty - 1) || isRoadN(tx, ty + 1);
 }
 
+/** Centre line of a road band, in tiles. */
+export const roadCentreX = (vi: number): number => VROADS[vi].cols[0] + ROAD_W / 2;
+export const roadCentreY = (hi: number): number => HROADS[hi].rows[0] + ROAD_W / 2;
+
+/**
+ * Lane centres. Traffic drives on the right, so on a horizontal street the
+ * northern lane runs west and the southern lane runs east.
+ */
+export const laneOffsets = [ROAD_W * 0.27, ROAD_W * 0.73] as const;
+
 export interface Intersection {
   vi: number;
   hi: number;
@@ -60,14 +81,15 @@ export interface Intersection {
 export const INTERSECTIONS: Intersection[] = [];
 for (let vi = 0; vi < VROADS.length; vi++) {
   for (let hi = 0; hi < HROADS.length; hi++) {
-    INTERSECTIONS.push({
-      vi,
-      hi,
-      cx: VROADS[vi].cols[0] + 1,
-      cy: HROADS[hi].rows[0] + 1,
-    });
+    INTERSECTIONS.push({ vi, hi, cx: roadCentreX(vi), cy: roadCentreY(hi) });
   }
 }
+
+/**
+ * How far from an intersection centre a pedestrian may stand on the road.
+ * Wide enough to cover the carriageway plus the kerb on both sides.
+ */
+export const CROSSING_REACH = ROAD_W / 2 + 0.9;
 
 /** City blocks, used to phrase "on the corner of X and Y" answers. */
 export interface BlockBounds {
@@ -78,9 +100,9 @@ export interface BlockBounds {
 }
 export const BLOCK_BOUNDS: BlockBounds[] = [
   { x0: 0, x1: 4, left: null, right: '1st Avenue' },
-  { x0: 7, x1: 17, left: '1st Avenue', right: 'Victory Avenue' },
-  { x0: 20, x1: 30, left: 'Victory Avenue', right: 'Llama Boulevard' },
-  { x0: 33, x1: 43, left: 'Llama Boulevard', right: null },
+  { x0: 8, x1: 18, left: '1st Avenue', right: 'Victory Avenue' },
+  { x0: 22, x1: 32, left: 'Victory Avenue', right: 'Llama Boulevard' },
+  { x0: 36, x1: 46, left: 'Llama Boulevard', right: null },
 ];
 
 /** Central Park occupies the north-west corner block. */

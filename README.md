@@ -47,8 +47,15 @@ npm run dev        # http://localhost:5173
 | Move | `W A S D` / arrow keys / drag on the left of a touch screen |
 | Run | `Shift` |
 | Talk | `E`, `Enter`, `Space`, or the round button on mobile |
+| Orbit the camera | Drag the city with the mouse, or a finger on the right of the screen |
 | Zoom | Mouse wheel |
+| Face north again | `R`, or the 🧭 **View** button |
 | Close | `Esc` |
+
+Movement is screen-relative: however far you have spun the view, "forward"
+walks away from the camera. The minimap stays north-up on purpose — reading a
+fixed map and then walking the route is the skill the directions quests test —
+and a compass needle shows which way the camera is looking.
 
 ## The art
 
@@ -59,10 +66,25 @@ instantly on a school laptop.
 
 The look is a homage to the technique behind
 [Infinitown](https://demos.littleworkshop.fr/infinitown) by Little Workshop:
-flat-shaded low-poly forms with softly rounded edges, a desaturated pastel
-palette, warm key light with a cool sky fill, and a hazy horizon that swallows
-the distance. None of their assets are used or redistributed — this repository
-contains no third-party art.
+low-poly forms with softly rounded edges, a desaturated pastel palette, warm
+key light with a cool sky fill, and a hazy horizon that swallows the distance.
+None of their assets are used or redistributed — this repository contains no
+third-party art.
+
+Three things do the heavy lifting:
+
+- **Image-based lighting.** A gradient sky is pre-filtered into an environment
+  map at boot, so every surface picks up blue from above and green bounce from
+  the ground instead of one flat ambient term.
+- **Baked ambient occlusion.** Vertex colours darken the base of every wall and
+  the underside of every ledge — an SSAO pass's worth of depth, for free.
+- **Real geometry, not painted detail.** Window frames, sills, cornices,
+  parapets and balconies are modelled on *all four* facades, so orbiting the
+  camera reveals a different side of a building rather than a flat back.
+
+Procedural canvas textures (asphalt, paving, plaster, roof tile, grass) are
+UV-baked per geometry so they tile at a constant world size, and everything is
+merged per material — the whole city is well under 200 draw calls.
 
 One trick worth naming: at this camera angle a five-storey block sits between
 the camera and the player every time you walk on the near pavement, so building
