@@ -12,6 +12,7 @@ import {
   XP_PER_LEVEL,
 } from '../src/game/state';
 import { MISSIONS } from '../src/game/missions';
+import { GRAMMAR_TAGS } from '../src/game/grammar';
 
 class MemoryStorage {
   private data = new Map<string, string>();
@@ -82,15 +83,34 @@ describe('persistence', () => {
   });
 
   it('survives a corrupted save instead of crashing', () => {
-    localStorage.setItem('city-explorer:save:v3', '{not json');
+    localStorage.setItem('city-explorer:save:v4', '{not json');
     expect(loadState(createState())).toBe(false);
   });
 });
 
 describe('missions', () => {
-  it('can all be completed and each tracks a different signal', () => {
+  it('start at zero — except the level mission, which starts at level 1', () => {
     const s = createState();
-    for (const m of MISSIONS) expect(m.get(s)).toBe(m.id === 'm5' ? 1 : 0);
+    for (const m of MISSIONS) {
+      expect({ id: m.id, value: m.get(s) }).toEqual({ id: m.id, value: m.id === 'm-champion' ? 1 : 0 });
+    }
     expect(new Set(MISSIONS.map((m) => m.id)).size).toBe(MISSIONS.length);
+  });
+
+  it('covers every language point in the grammar bank', () => {
+    for (const tag of GRAMMAR_TAGS) {
+      expect(MISSIONS.some((m) => m.tag === tag)).toBe(true);
+    }
+    // …and the two skills that come from the city itself, not from the bank.
+    expect(MISSIONS.some((m) => m.tag === 'directions')).toBe(true);
+    expect(MISSIONS.some((m) => m.tag === 'prepositions')).toBe(true);
+  });
+
+  it('has a reachable goal for every grammar mission', () => {
+    const s = createState();
+    for (const m of MISSIONS.filter((x) => x.tag)) {
+      statFor(s, m.tag!).correct = m.goal;
+      expect(m.get(s)).toBeGreaterThanOrEqual(m.goal);
+    }
   });
 });

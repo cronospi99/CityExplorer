@@ -32,10 +32,17 @@ export const PREPOSITIONS: [string, string][] = [
 
 export const EXTRA_PLACES: { e: string; t: string }[] = [
   { e: '🌳', t: 'park' },
+  { e: '⚽', t: 'sports park' },
   { e: '🚏', t: 'bus stop' },
   { e: '🚦', t: 'traffic light' },
   { e: '🚸', t: 'crosswalk' },
   { e: '🛣️', t: 'avenue / boulevard' },
+  { e: '🪧', t: 'street sign' },
+  { e: '🛤️', t: 'pavement / sidewalk' },
+  { e: '⛲', t: 'fountain' },
+  { e: '🏞️', t: 'lake' },
+  { e: '🎪', t: 'bandstand' },
+  { e: '🛝', t: 'playground' },
 ];
 
 export const GRAMMAR_NOTES: string[] = [
@@ -47,4 +54,7 @@ export const GRAMMAR_NOTES: string[] = [
   '<b>A / An</b>: a hotel, a bakery — an airport, an arcade (the vowel SOUND decides!).',
   '<b>No</b> + noun = zero in affirmative form: There is <b>no</b> time. There are <b>no</b> taxis.',
   'Location: <b>The bakery is next to the café, between the bank and the school, opposite the gym.</b>',
+  '<b>In / on / at</b>: <b>in</b> a park or a city, <b>on</b> a street, <b>at</b> a bus stop or a corner.',
+  '<b>Question words</b>: <b>Where</b> (place), <b>How</b> (the way), <b>How many</b> (number), <b>What time</b> (clock).',
+  'Telling the time: <b>It\'s half past two. The shop opens at nine o\'clock. It closes at nine p.m.</b>',
 ];

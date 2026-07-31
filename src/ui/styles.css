@@ -26,10 +26,16 @@ html,
 body {
   width: 100%;
   height: 100%;
+  /* dvh follows the browser chrome as it hides on a phone, so the city really
+     does reach every edge instead of leaving a strip of page behind it. */
+  height: 100dvh;
   overflow: hidden;
   font-family: 'Nunito', system-ui, sans-serif;
   background: #241154;
   overscroll-behavior: none;
+  position: fixed;
+  inset: 0;
+  touch-action: none;
 }
 button {
   font-family: inherit;
@@ -41,15 +47,22 @@ button {
 }
 
 #app {
-  position: absolute;
+  position: fixed;
   inset: 0;
+  overflow: hidden;
 }
+/* The canvas is the page. No border, no margin, no letterbox — the HUD floats
+   on top of it rather than framing it. */
 #scene {
-  position: absolute;
+  position: fixed;
   inset: 0;
   display: block;
-  width: 100%;
-  height: 100%;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  border: 0;
+  outline: none;
+  touch-action: none;
 }
 #confetti {
   position: absolute;
@@ -227,6 +240,33 @@ button {
 .badge.small-badge {
   font-size: 13px;
 }
+
+/* ---- city clock ---- */
+.clock-badge {
+  gap: 9px;
+  padding: 7px 14px 7px 11px;
+  border-color: rgba(255, 212, 71, 0.5);
+  background: linear-gradient(180deg, rgba(32, 18, 74, 0.9), rgba(16, 8, 40, 0.9));
+}
+.clock-icon {
+  font-size: 22px;
+  line-height: 1;
+  filter: drop-shadow(0 0 6px rgba(255, 212, 71, 0.55));
+}
+.clock-time {
+  font-family: 'Luckiest Guy', cursive;
+  font-size: 21px;
+  letter-spacing: 2px;
+  color: #fff;
+  line-height: 1;
+}
+.clock-phase {
+  font-size: 10.5px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin-top: 2px;
+}
 .gold-txt {
   color: var(--gold);
 }
@@ -265,7 +305,7 @@ button {
 }
 #minimap {
   width: 200px;
-  height: 176px;
+  height: 200px;
   border-radius: 12px;
   border: 3px solid rgba(255, 255, 255, 0.6);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
@@ -298,10 +338,9 @@ button {
   color: #4a2c00;
   border-color: #fff3c9;
 }
+/* Part of the top-left stack rather than floating over it: the clock made the
+   column taller, and an absolutely positioned ticker collided with it. */
 #missionTicker {
-  position: absolute;
-  top: 84px;
-  left: 10px;
   background: rgba(20, 10, 50, 0.75);
   color: #fff;
   border-radius: 10px;
@@ -938,6 +977,8 @@ body.touch #actBtn {
 .seg {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .seg button {
   font-weight: 900;
@@ -954,10 +995,10 @@ body.touch #actBtn {
   border-color: #5b2bd0;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 880px) {
   #minimap {
-    width: 128px;
-    height: 112px;
+    width: 124px;
+    height: 124px;
   }
   .xpbar {
     width: 120px;
@@ -965,7 +1006,6 @@ body.touch #actBtn {
   #missionTicker {
     max-width: 190px;
     font-size: 11.5px;
-    top: 78px;
   }
   .hud-btn {
     font-size: 11.5px;

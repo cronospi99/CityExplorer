@@ -9,7 +9,7 @@
 
 import { Group, Vector3 } from 'three';
 import { Character } from './character';
-import { CROSSING_REACH, GH, GW, INTERSECTIONS, PARK, isRoad, isSidewalk } from '../world/layout';
+import { CROSSING_REACH, GH, GW, INTERSECTIONS, inZone, isRoad, isSidewalk } from '../world/layout';
 import { BUILDINGS } from '../world/buildings';
 import { CURB } from '../world/city';
 
@@ -22,7 +22,8 @@ export function walkable(x: number, z: number): boolean {
   for (const b of BUILDINGS) {
     if (x > b.x - PAD && x < b.x + b.w + PAD && z > b.y - PAD && z < b.y + b.h + PAD) return false;
   }
-  if (x < PARK.w && z < PARK.h) return true;
+  // Parks and squares are open ground: the student may roam them freely.
+  if (inZone(x, z)) return true;
   const tx = Math.floor(x);
   const tz = Math.floor(z);
   if (isSidewalk(tx, tz)) return true;
@@ -40,20 +41,22 @@ export const RUN_MULTIPLIER = 1.7;
 export class Player {
   readonly group = new Group();
   readonly character: Character;
-  readonly position = new Vector3(9, CURB, 4.5);
+  readonly position = new Vector3(14, CURB, 7.5);
   /** 0..1, used to drive the walk cycle and the footstep sounds. */
   speed01 = 0;
 
   constructor() {
+    // The explorer: cyan jacket, violet hair and the backpack every citizen
+    // recognises. Scaled up a touch so the player never gets lost in a crowd.
     this.character = new Character(
-      { shirt: '#19d3ff', pants: '#3a2a5e', skin: '#ffd9b0', hair: '#7a3df0' },
-      1.05,
+      { shirt: '#19d3ff', pants: '#3a2a5e', skin: '#ffd9b0', hair: '#7a3df0', outfit: 'backpack' },
+      1.08,
     );
     this.group.add(this.character.group);
     this.group.position.copy(this.position);
   }
 
-  reset(x = 9, z = 4.5): void {
+  reset(x = 14, z = 7.5): void {
     this.position.set(x, CURB, z);
     this.group.position.copy(this.position);
   }

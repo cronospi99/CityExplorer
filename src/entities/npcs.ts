@@ -1,10 +1,15 @@
 /**
  * Citizens in the 3D world.
  *
- * Each one is a low-poly character plus two billboards: a name plate (who am
- * I, what do I do — free vocabulary) and a quest marker (❓ still to help,
- * ✅ done). NPCs turn to face the player when they are close enough to talk,
- * which is the only "come and speak to me" cue the game needs.
+ * Each one is a low-poly character plus three billboards: a name plate (who am
+ * I, what do I do — free vocabulary), a quest marker (❓ still to help,
+ * ✅ done) and a speech bubble carrying their line of small talk. NPCs turn to
+ * face the player when they are close enough to talk, which is the only "come
+ * and speak to me" cue the game needs.
+ *
+ * Some citizens pace a short stretch of pavement. Only the ones whose quest
+ * does not depend on where they stand ever move: a tourist who tells you to
+ * "turn left at the second corner" has to still be at the corner they meant.
  */
 
 import { CanvasTexture, Group, SRGBColorSpace, Sprite, SpriteMaterial } from 'three';
@@ -17,7 +22,10 @@ export interface NpcView {
   character: Character;
   marker: Sprite;
   plate: Sprite;
+  bubble: Sprite;
   group: Group;
+  /** Where this citizen stands when not pacing. */
+  home: { x: number; y: number };
 }
 
 function makeSprite(draw: (ctx: CanvasRenderingContext2D) => void, w: number, h: number): Sprite {
@@ -68,6 +76,49 @@ function namePlate(npc: Npc): Sprite {
   return sprite;
 }
 
+/**
+ * The small-talk bubble. It is deliberately a *different* shape and colour
+ * from the name plate — white with a tail — so a student reads it as speech
+ * rather than as another label.
+ */
+function speechBubble(text: string): Sprite {
+  const sprite = makeSprite(
+    (ctx) => {
+      ctx.fillStyle = 'rgba(255,255,255,.96)';
+      roundRect(ctx, 8, 8, 496, 96, 26);
+      ctx.fill();
+      ctx.strokeStyle = '#1a103f';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(230, 100);
+      ctx.lineTo(280, 100);
+      ctx.lineTo(246, 126);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,255,255,.96)';
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#241154';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      let size = 34;
+      ctx.font = `800 ${size}px Nunito, Arial, sans-serif`;
+      while (ctx.measureText(text).width > 452 && size > 16) {
+        size -= 2;
+        ctx.font = `800 ${size}px Nunito, Arial, sans-serif`;
+      }
+      ctx.fillText(text, 256, 56);
+    },
+    512,
+    136,
+  );
+  sprite.scale.set(3.0, 0.8, 1);
+  sprite.renderOrder = 6;
+  sprite.visible = false;
+  return sprite;
+}
+
 function questMarker(done: boolean): Sprite {
   const sprite = makeSprite(
     (ctx) => {
@@ -92,12 +143,16 @@ function questMarker(done: boolean): Sprite {
   return sprite;
 }
 
+const MARKER_Y = 2.05;
+const PLATE_Y = 2.62;
+const BUBBLE_Y = 3.3;
+
 export class NpcManager {
   readonly group = new Group();
   readonly views: NpcView[] = [];
   readonly npcs: Npc[];
   /** Talk radius in tiles. */
-  static readonly TALK_RANGE = 1.6;
+  static readonly TALK_RANGE = 1.8;
 
   constructor() {
     this.npcs = buildNpcs();
@@ -105,14 +160,16 @@ export class NpcManager {
       const g = new Group();
       const character = new Character(npc, 1);
       const plate = namePlate(npc);
-      plate.position.y = 2.35;
+      plate.position.y = PLATE_Y;
       plate.visible = false;
+      const bubble = speechBubble(npc.greet);
+      bubble.position.y = BUBBLE_Y;
       const marker = questMarker(false);
-      marker.position.y = 1.75;
-      g.add(character.group, plate, marker);
+      marker.position.y = MARKER_Y;
+      g.add(character.group, plate, bubble, marker);
       g.position.set(npc.x, CURB, npc.y);
       this.group.add(g);
-      this.views.push({ npc, character, marker, plate, group: g });
+      this.views.push({ npc, character, marker, plate, bubble, group: g, home: { x: npc.x, y: npc.y } });
     }
   }
 
@@ -152,14 +209,44 @@ export class NpcManager {
 
   update(dt: number, time: number, playerX: number, playerZ: number): void {
     for (const v of this.views) {
-      const dx = playerX - v.npc.x;
-      const dz = playerZ - v.npc.y;
+      const npc = v.npc;
+      let speed01 = 0;
+
+      // Pacing: a slow sine along the pavement. Because the amplitude is small
+      // and the axis follows the street, a citizen never steps into the road.
+      if (npc.walk) {
+        const w = time * 0.32 + npc.id * 1.7;
+        const offset = Math.sin(w) * npc.walk;
+        const velocity = Math.cos(w) * npc.walk * 0.32;
+        if (npc.axis === 'v') {
+          npc.x = v.home.x;
+          npc.y = v.home.y + offset;
+        } else {
+          npc.x = v.home.x + offset;
+          npc.y = v.home.y;
+        }
+        v.group.position.set(npc.x, CURB, npc.y);
+        speed01 = Math.min(1, Math.abs(velocity) / 1.1);
+      }
+
+      const dx = playerX - npc.x;
+      const dz = playerZ - npc.y;
       const dist = Math.hypot(dx, dz);
-      const near = dist < 6;
-      v.plate.visible = near;
-      v.marker.position.y = 1.75 + Math.sin(time * 2.2 + v.npc.id) * 0.09;
-      if (dist < 4.5) v.character.faceTowards(Math.atan2(dx, dz), dt);
-      v.character.update(dt, 0);
+      v.plate.visible = dist < 7;
+      v.bubble.visible = dist < 3.6 && !npc.done;
+      v.marker.position.y = MARKER_Y + Math.sin(time * 2.2 + npc.id) * 0.09;
+      v.bubble.position.y = BUBBLE_Y + Math.sin(time * 1.6 + npc.id) * 0.05;
+
+      if (dist < 4.5) {
+        // Turn to greet the player; that beats any amount of walking animation
+        // as a signal that this person is waiting to be spoken to.
+        v.character.faceTowards(Math.atan2(dx, dz), dt);
+        speed01 *= 0.3;
+      } else if (npc.walk) {
+        const heading = npc.axis === 'v' ? (Math.cos(time * 0.32 + npc.id * 1.7) > 0 ? 0 : Math.PI) : Math.cos(time * 0.32 + npc.id * 1.7) > 0 ? Math.PI / 2 : -Math.PI / 2;
+        v.character.faceTowards(heading, dt);
+      }
+      v.character.update(dt, speed01);
     }
   }
 }

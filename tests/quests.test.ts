@@ -7,15 +7,16 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { buildNpcs } from '../src/game/quests';
-import { GRAMMAR_BANK } from '../src/game/grammar';
+import { buildNpcs, refreshGrammarQuest } from '../src/game/quests';
+import { GRAMMAR_BANK, GRAMMAR_TAGS } from '../src/game/grammar';
 import { BUILDING_BY_ID } from '../src/world/buildings';
+import { NPC_DEFS } from '../src/entities/npcData';
 
 const npcs = buildNpcs();
 
 describe('citizens', () => {
   it('gives everybody exactly one quest', () => {
-    expect(npcs).toHaveLength(16);
+    expect(npcs).toHaveLength(NPC_DEFS.length);
     for (const n of npcs) expect(n.quest).toBeDefined();
   });
 
@@ -96,7 +97,39 @@ describe('prepositions quests', () => {
   });
 });
 
+describe('grammar practice', () => {
+  it('keeps dealing new questions once a citizen has been helped', () => {
+    const fresh = buildNpcs();
+    const teacher = fresh.find((n) => n.quest.kind === 'grammar')!;
+    const asked = new Set([teacher.quest.q]);
+    for (let i = 0; i < 5; i++) {
+      refreshGrammarQuest(teacher);
+      expect(teacher.practice).toBe(true);
+      expect(teacher.quest.kind).toBe('grammar');
+      expect(teacher.quest.options).toContain(teacher.quest.correct);
+      asked.add(teacher.quest.q);
+    }
+    expect(asked.size).toBe(6);
+  });
+
+  it('leaves the citizens who talk about the city alone', () => {
+    const fresh = buildNpcs();
+    for (const n of fresh.filter((x) => x.quest.kind !== 'grammar')) {
+      const before = n.quest;
+      refreshGrammarQuest(n);
+      expect(n.quest).toBe(before);
+      expect(n.practice).toBe(false);
+    }
+  });
+});
+
 describe('grammar bank', () => {
+  it('covers every language point it declares', () => {
+    for (const tag of GRAMMAR_TAGS) {
+      expect(GRAMMAR_BANK.filter((g) => g.tag === tag).length).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it('marks a valid answer index for every item', () => {
     for (const g of GRAMMAR_BANK) {
       expect(g.o[g.c]).toBeDefined();
