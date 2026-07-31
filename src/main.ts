@@ -13,7 +13,9 @@ import { City, CURB } from './world/city';
 import { Traffic } from './world/traffic';
 import { Player } from './entities/player';
 import { NpcManager } from './entities/npcs';
-import { PARK } from './world/layout';
+import { PARKS } from './world/layout';
+import { DayNight, type CycleSpeed } from './render/daynight';
+import { setNightGlow } from './render/palette';
 import { BUILDINGS, BUILDING_BY_ID, doorOf, type Building } from './world/buildings';
 import { MISSIONS } from './game/missions';
 import {
@@ -24,6 +26,7 @@ import {
   saveState,
   statFor,
   XP_PER_CORRECT,
+  XP_PRACTICE,
   XP_WITH_HINT,
   type GameState,
 } from './game/state';
@@ -42,7 +45,7 @@ import {
   restorePreferences,
   wireModals,
 } from './ui/modals';
-import type { Npc } from './game/quests';
+import { refreshGrammarQuest, type Npc } from './game/quests';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T =>
   document.getElementById(id) as T;
@@ -57,6 +60,7 @@ async function boot(): Promise<void> {
 
   const state: GameState = createState();
   const stage = new Stage($<HTMLCanvasElement>('scene'));
+  const dayNight = new DayNight(state.clock);
 
   let city!: City;
   let traffic!: Traffic;
@@ -119,6 +123,10 @@ async function boot(): Promise<void> {
 
   const dialog = new Dialog({
     onCorrect(npc: Npc, firstTry: boolean) {
+      // A citizen answered for the second time is *practice*: it still counts
+      // towards the language-point missions, but it is worth less XP so the
+      // fastest route to Level 6 is still to walk the city and meet people.
+      const repeat = npc.done;
       npc.done = true;
       state.helped.add(npc.id);
       state.correct++;
@@ -129,7 +137,7 @@ async function boot(): Promise<void> {
       if (firstTry) stat.firstTry++;
       if (npc.quest.hintUsed) stat.hints++;
 
-      const xp = npc.quest.hintUsed ? XP_WITH_HINT : XP_PER_CORRECT;
+      const xp = repeat ? XP_PRACTICE : npc.quest.hintUsed ? XP_WITH_HINT : XP_PER_CORRECT;
       addXp(xp);
       if (state.hintTargetId && npc.quest.target?.id === state.hintTargetId) {
         state.hintTargetId = null;
@@ -137,7 +145,11 @@ async function boot(): Promise<void> {
       const view = npcManager.views.find((v) => v.npc.id === npc.id);
       if (view) npcManager.refreshMarker(view);
       sfx.correct();
-      victory.show(null, `+${xp} XP${npc.quest.hintUsed ? ' (hint used)' : ''}`);
+      const note = repeat ? ' (practice)' : npc.quest.hintUsed ? ' (hint used)' : '';
+      victory.show(null, `+${xp} XP${note}`);
+      // Grammar citizens immediately draw the next item from the bank, so the
+      // student can drill one language point without hunting for a new face.
+      refreshGrammarQuest(npc);
       checkMissions();
       saveState(state);
     },
@@ -172,13 +184,16 @@ async function boot(): Promise<void> {
         discover(b.id, b.emoji, `You found ${b.name}!`, `It's ${b.type} on ${b.street}.`);
       }
     }
-    if (player.position.x < PARK.w && player.position.z < PARK.h) {
-      discover(
-        PARK.id,
-        PARK.emoji,
-        'You found Central Park!',
-        "It's a park on the corner of Main Street and 1st Avenue.",
-      );
+    for (const p of PARKS) {
+      if (state.found.has(p.id)) continue;
+      if (
+        player.position.x > p.x &&
+        player.position.x < p.x + p.w &&
+        player.position.z > p.y &&
+        player.position.z < p.y + p.h
+      ) {
+        discover(p.id, p.emoji, `You found ${p.name}!`, `It's ${p.type} on ${p.street}.`);
+      }
     }
   }
 
@@ -247,11 +262,31 @@ async function boot(): Promise<void> {
   wireModals({
     state,
     onQuality: (q: Quality) => stage.setQuality(q),
+    onCycleSpeed: (speed: CycleSpeed) => dayNight.setSpeed(speed),
+    onSetHour: (hour: number) => dayNight.setHours(hour),
     onResetProgress: () => {
       location.reload();
     },
   });
-  restorePreferences((q) => stage.setQuality(q));
+  restorePreferences(
+    (q) => stage.setQuality(q),
+    (speed) => dayNight.setSpeed(speed),
+  );
+
+  /* ---------------------------- full screen ---------------------------- */
+
+  // The city is meant to run edge to edge. On a classroom projector that means
+  // the real fullscreen API; where it is unavailable the page is already
+  // borderless, so the button simply does nothing rather than breaking.
+  function toggleFullscreen(): void {
+    const el = document.documentElement;
+    if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => undefined);
+    else document.exitFullscreen?.().catch(() => undefined);
+  }
+  $('btnFullscreen').onclick = () => {
+    sfx.click();
+    toggleFullscreen();
+  };
 
   $('btnResetView').onclick = () => {
     sfx.click();
@@ -260,6 +295,7 @@ async function boot(): Promise<void> {
 
   addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() === 'r' && !dialog.open && !anyModalOpen()) stage.resetView();
+    if (e.key.toLowerCase() === 'f' && !dialog.open && !anyModalOpen()) toggleFullscreen();
     if (e.key === 'Escape') {
       if (dialog.open) dialog.close();
       else document.querySelectorAll('.modal.on').forEach((m) => closeModal(m.id));
@@ -289,6 +325,16 @@ async function boot(): Promise<void> {
 
     const busy = dialog.open || anyModalOpen() || !state.running;
     input.setEnabled(!busy);
+
+    // The clock only runs while the city does, so a class that pauses on the
+    // menu comes back to the same hour it left.
+    if (state.running && !dialog.open) dayNight.advance(dt);
+    state.clock = dayNight.hours;
+    const sky = dayNight.current();
+    stage.applySky(sky);
+    setNightGlow(sky.night);
+    city.setNight(sky.night);
+    hud.setClock(dayNight.clockText(), dayNight.phase());
 
     if (!busy) {
       // Movement is screen-relative: rotate it by the camera's yaw so "up"
@@ -339,10 +385,19 @@ async function boot(): Promise<void> {
     stage,
     city,
     state,
+    player,
+    dayNight,
+    npcManager,
+    traffic,
+    /** Jump the explorer anywhere — used by the smoke test to tour the city. */
+    teleport: (x: number, z: number) => {
+      player.reset(x, z);
+      stage.snapTo(player.position.x, player.position.z);
+    },
     stats: () => ({ ...stage.renderer.info.render, memory: { ...stage.renderer.info.memory } }),
   };
 
-  player.reset(9, 4.5);
+  player.reset();
   player.position.y = CURB;
   stage.snapTo(player.position.x, player.position.z);
   requestAnimationFrame(frame);

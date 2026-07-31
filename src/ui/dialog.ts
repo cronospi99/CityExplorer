@@ -51,7 +51,7 @@ export class Dialog {
     };
     $('dHint').onclick = () => {
       const npc = this.current;
-      if (!npc || npc.done) return;
+      if (!npc || (npc.done && !npc.practice)) return;
       npc.quest.hintUsed = true;
       const ex = $('dExplain');
       ex.innerHTML = npc.quest.hint;
@@ -80,9 +80,12 @@ export class Dialog {
     ex.classList.remove('on', 'hintbox');
     ex.innerHTML = '';
     $<HTMLButtonElement>('dNext').hidden = true;
-    $<HTMLButtonElement>('dHint').hidden = npc.done;
+    // A grammar citizen never runs out of questions: once helped they switch
+    // to practice mode and keep dealing, so they are still worth talking to.
+    const finished = npc.done && !npc.practice;
+    $<HTMLButtonElement>('dHint').hidden = finished;
 
-    if (npc.done) {
+    if (finished) {
       $('dQuestion').innerHTML = `✅ You already helped me — thanks, legend! ${
         q.target
           ? `Now I know where <b>${q.target.name}</b> is! ${q.target.emoji}`
@@ -92,7 +95,9 @@ export class Dialog {
       return;
     }
 
-    $('dQuestion').innerHTML = q.q;
+    $('dQuestion').innerHTML = npc.done
+      ? `🔁 <b>Practice round ${npc.round}</b> — let's keep going!<br>${q.q}`
+      : q.q;
     wrap.innerHTML = '';
     for (const option of q.options) {
       const btn = document.createElement('button');

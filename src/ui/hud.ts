@@ -28,6 +28,13 @@ export class Hud {
       : 'All missions complete! 🏆';
   }
 
+  /** The on-screen city clock: time, phase and a matching sky icon. */
+  setClock(time: string, phase: { emoji: string; name: string }): void {
+    $('clockTime').textContent = time;
+    $('clockIcon').textContent = phase.emoji;
+    $('clockPhase').textContent = phase.name;
+  }
+
   toast(emoji: string, title: string, sub: string): void {
     $('toastEmoji').textContent = emoji;
     $('toastTitle').textContent = title;

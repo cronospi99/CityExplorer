@@ -55,6 +55,13 @@
       <div id="hud">
         <div class="hud-top">
           <div class="hud-left">
+            <div class="badge clock-badge" id="clock" title="City time">
+              <span class="clock-icon" id="clockIcon">🌞</span>
+              <div>
+                <div class="clock-time" id="clockTime">08:30</div>
+                <div class="clock-phase" id="clockPhase">Morning</div>
+              </div>
+            </div>
             <div class="badge">
               <span class="big" id="scoreTxt">0 XP</span>
               <div>
@@ -65,19 +72,20 @@
             <div class="badge small-badge">
               🏙️ Places found: <span id="placesTxt" class="gold-txt">0/0</span>
             </div>
+            <div id="missionTicker">🎯 <b>Mission:</b> <span id="tickerTxt">Explore the city!</span></div>
           </div>
           <div class="hud-right">
-            <canvas id="minimap" width="200" height="176"></canvas>
+            <canvas id="minimap" width="208" height="208"></canvas>
             <div class="hud-btns">
               <button class="hud-btn gold" id="btnMissions">🎯 Missions</button>
               <button class="hud-btn" id="btnVocab">📚 Vocab</button>
               <button class="hud-btn" id="btnReport">📊 Report</button>
               <button class="hud-btn" id="btnResetView" title="Reset the camera (R)">🧭 View</button>
+              <button class="hud-btn" id="btnFullscreen" title="Full screen (F)">⛶ Full</button>
               <button class="hud-btn" id="btnMenu">🏠 Menu</button>
             </div>
           </div>
         </div>
-        <div id="missionTicker">🎯 <b>Mission:</b> <span id="tickerTxt">Explore the city!</span></div>
         <div id="talkHint">💬 Press <b>E</b> to talk</div>
         <div id="toast">
           <div class="t-emoji" id="toastEmoji">🥖</div>
@@ -152,9 +160,14 @@
           <div class="gram">🚶 <b>Move</b> with <b>W A S D</b> or the <b>arrow keys</b>. On a phone, drag anywhere on the left of the screen. Hold <b>Shift</b> to run.</div>
           <div class="gram">🔄 <b>Drag the city</b> with the mouse (or a finger on the right of the screen) to spin the camera all the way around and see the other sides of the buildings. Scroll to zoom. Press <b>R</b> or 🧭 <b>View</b> to face north again — the minimap is always north-up.</div>
           <div class="gram">🚸 You can only walk on the <b>pavement</b> — cross the street at the <b>crosswalks</b> on the corners!</div>
-          <div class="gram">🚦 Watch the <b>traffic lights</b> — the cars and buses stop on red, just like real life.</div>
+          <div class="gram">🚦 Watch the <b>traffic lights</b> — the cars and buses stop on red, put their hazards on while they wait, and switch their headlights on after dark.</div>
+          <div class="gram">🪧 Lost? The <b>street name is painted on the pavement</b> and written on the blue and green plates at every corner. Avenues are blue, streets are green.</div>
+          <div class="gram">🕘 The city has a <b>day and night cycle</b>. The clock at the top left shows the time; the shops, the lamps and the stars follow it. You can slow it down or stop it in ⚙️ Settings.</div>
+          <div class="gram">🌳 There are <b>three parks</b>: Central Park, Riverside Park and the Sunset Sports Park. Visiting all three is a mission!</div>
+          <div class="gram">⛶ Press <b>F</b> (or the ⛶ button) for full screen.</div>
           <div class="gram">🏙️ Walk close to a shop's door to <b>discover</b> it (no XP for that — XP is only for correct answers!).</div>
           <div class="gram">💬 Each citizen with a ❓ has <b>one special question</b>. It never changes, so you can go and check the map and come back! Press <b>E</b> to talk.</div>
+          <div class="gram">✏️ The citizens who ask <b>grammar</b> questions keep going: answer one and they will ask you the next one. That is how you finish the grammar missions.</div>
           <div class="gram">🗺️ Inside a conversation, press <b>Check the map</b> to minimise the bubble and walk around — then tap the gold pill to continue where you were.</div>
           <div class="gram">💡 Stuck? Press <b>Hint</b> — it marks the place with a ⭐, but the answer is worth 50 XP instead of 100.</div>
           <div class="gram">✅ Correct answer = <b>VICTORY ROYALE</b>! 🎯 Complete all missions to become the <b>City Champion</b> 🏆</div>
@@ -198,6 +211,24 @@
             </div>
           </div>
           <div class="setting-row">
+            <span>Day / night cycle</span>
+            <div class="seg" id="cycleSeg">
+              <button data-c="off">Off</button>
+              <button data-c="slow">Slow</button>
+              <button data-c="normal" class="on">Normal</button>
+              <button data-c="fast">Fast</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>Time of day</span>
+            <div class="seg" id="timeSeg">
+              <button data-t="7">🌅 07:00</button>
+              <button data-t="13">☀️ 13:00</button>
+              <button data-t="19">🌇 19:00</button>
+              <button data-t="23">🌙 23:00</button>
+            </div>
+          </div>
+          <div class="setting-row">
             <span>Sound</span>
             <div class="seg" id="soundSeg">
               <button data-s="on" class="on">On</button>
@@ -206,7 +237,8 @@
           </div>
           <div class="gram">
             Low quality turns shadows off and halves the resolution — use it on older classroom
-            laptops and tablets.
+            laptops and tablets. Setting the day/night cycle to <b>Off</b> freezes the clock, which
+            is handy if you want the whole class to see the city at the same hour.
           </div>
           <div class="close-row"><button class="btn small gold" data-close="settingsModal">Done ✔</button></div>
         </div>

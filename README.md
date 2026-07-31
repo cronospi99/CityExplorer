@@ -24,21 +24,35 @@ npm run dev        # http://localhost:5173
 
 ## What it is
 
-- **A city that is actually true.** 55 named places on 7 streets, each with a
-  real position, a real street and real neighbours. Every question a citizen
-  asks is generated *from that geometry*, so "It's on Oak Street, between the
-  Public Library and Central School" is verifiably correct — and so are the
-  distractors, which are the true answer with exactly one property flipped.
+- **A city that is actually true.** 91 named places and 3 parks on 9 streets,
+  each with a real position, a real street and real neighbours. Nothing is
+  hand-positioned: a place declares which block and which slot it occupies and
+  the geometry follows, so the street on a shop's sign can never disagree with
+  the street it faces. Every question a citizen asks is generated *from that
+  geometry* — and so are the distractors, which are the true answer with
+  exactly one property flipped.
+- **Street names you can actually read.** The name of every street is painted
+  along its kerb, block by block, and bolted to an enamel blade on every corner
+  post (blue for avenues, green for streets). "Go straight on Oak Street" is
+  only followable if you can see which street you are standing on.
 - **Three question families.** Giving directions (BFS route → natural
   language), prepositions of place (real neighbours → `between / opposite /
-  next to / on the corner of`), and a grammar bank (`there is/are`,
-  `some/any/no`, `much/many/a lot of`, `a/an`, countability).
+  next to / on the corner of`), and a grammar bank of 39 items across seven
+  language points (`there is/are`, `some/any/no`, `much/many/a lot of`, `a/an`,
+  countability, `in/on/at`, question words). The citizens who teach grammar
+  never run out: answer one and they deal the next item from the bank.
+- **A day that passes.** A full day/night cycle drives the sun, the sky, the
+  fog, the stars and every window, street lamp, shop sign and headlight in the
+  city. A clock on the HUD shows the hour; teachers can slow it down, speed it
+  up, freeze it, or jump the whole class to dusk from the settings panel.
 - **Pedestrian rules that force the language.** You can only walk on the
   pavement and cross at the crossings, so "go straight for two blocks and turn
-  left" is the only way to get anywhere. Cars stop at red lights and brake for
-  you.
+  left" is the only way to get anywhere. Cars stop at red lights, put their
+  hazards on while they wait, brake for you, and switch their headlights on
+  after dark.
 - **Progress that a teacher can read.** First-try accuracy per language point,
-  exportable as CSV, saved in the browser between lessons.
+  exportable as CSV, saved in the browser between lessons. One mission per
+  language point, generated from the grammar bank's own tags.
 
 ## Controls
 
@@ -50,6 +64,7 @@ npm run dev        # http://localhost:5173
 | Orbit the camera | Drag the city with the mouse, or a finger on the right of the screen |
 | Zoom | Mouse wheel |
 | Face north again | `R`, or the 🧭 **View** button |
+| Full screen | `F`, or the ⛶ **Full** button |
 | Close | `Esc` |
 
 Movement is screen-relative: however far you have spun the view, "forward"
@@ -79,12 +94,27 @@ Three things do the heavy lifting:
 - **Baked ambient occlusion.** Vertex colours darken the base of every wall and
   the underside of every ledge — an SSAO pass's worth of depth, for free.
 - **Real geometry, not painted detail.** Window frames, sills, cornices,
-  parapets and balconies are modelled on *all four* facades, so orbiting the
-  camera reveals a different side of a building rather than a flat back.
+  parapets, balconies, plinths, window boxes, awnings and festoon lights are
+  modelled on *all four* facades, so orbiting the camera reveals a different
+  side of a building rather than a flat back. The landmarks get bespoke
+  shells: the National Stadium is a tiered bowl inside a colonnaded facade
+  under a cantilevered roof, lit by four floodlight towers.
+- **A city that turns on at dusk.** Every emissive surface registers itself
+  with the palette, so one number from the day/night cycle lights sixty
+  thousand triangles' worth of windows, lamps, signs and headlights at once.
+  Street lamps also throw an additive pool of light on the pavement — a
+  hundred real point lights is not something a school laptop will render.
 
 Procedural canvas textures (asphalt, paving, plaster, roof tile, grass) are
 UV-baked per geometry so they tile at a constant world size, and everything is
-merged per material — the whole city is well under 200 draw calls.
+merged per material. The lettering merges too: every repeat of one street's
+name shares a texture, so the whole city's pavement signage is nine draw calls.
+Floating name plates paint their canvas the first time they are needed, because
+two of the ninety-odd are on screen at any moment.
+
+The streets run sixteen tiles past the last block and fade into woodland, so
+the map never ends on a visible edge, and the canvas is pinned to the viewport
+with no border, margin or letterbox around it.
 
 One trick worth naming: at this camera angle a five-storey block sits between
 the camera and the player every time you walk on the near pavement, so building

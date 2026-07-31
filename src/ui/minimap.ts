@@ -5,7 +5,7 @@
  * walking it in 3D is exactly the skill the directions quests are testing.
  */
 
-import { GH, GW, HROADS, PARK, VROADS } from '../world/layout';
+import { GH, GW, HROADS, PARKS, ROAD_W, VROADS } from '../world/layout';
 import { BUILDINGS, type Building } from '../world/buildings';
 import type { Npc } from '../game/quests';
 
@@ -38,22 +38,41 @@ export class Minimap {
     ctx.fillStyle = '#9cbf78';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-    ctx.fillStyle = '#2f8f45';
-    ctx.fillRect(0, 0, PARK.w * sx, PARK.h * sy);
+    for (const p of PARKS) {
+      ctx.fillStyle = p.kind === 'sports' ? '#3f9e5e' : '#2f8f45';
+      ctx.fillRect(p.x * sx, p.y * sy, p.w * sx, p.h * sy);
+    }
 
     ctx.fillStyle = '#7d818e';
-    for (const r of HROADS) ctx.fillRect(0, r.rows[0] * sy, this.canvas.width, 2 * sy);
-    for (const r of VROADS) ctx.fillRect(r.cols[0] * sx, 0, 2 * sx, this.canvas.height);
+    for (const r of HROADS) ctx.fillRect(0, r.rows[0] * sy, this.canvas.width, ROAD_W * sy);
+    for (const r of VROADS) ctx.fillRect(r.cols[0] * sx, 0, ROAD_W * sx, this.canvas.height);
+    // Centre lines, so a student can count blocks off the map.
+    ctx.strokeStyle = 'rgba(255,246,214,.55)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    for (const r of HROADS) {
+      const y = (r.rows[0] + ROAD_W / 2) * sy;
+      ctx.moveTo(0, y);
+      ctx.lineTo(this.canvas.width, y);
+    }
+    for (const r of VROADS) {
+      const x = (r.cols[0] + ROAD_W / 2) * sx;
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, this.canvas.height);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
 
     for (const b of BUILDINGS) {
-      ctx.fillStyle = found.has(b.id) ? '#ffd447' : '#e6e3f0';
-      ctx.fillRect(b.x * sx, b.y * sy, b.w * sx, b.h * sy);
+      ctx.fillStyle = found.has(b.id) ? '#ffd447' : b.landmark ? '#c8c2dc' : '#e6e3f0';
+      ctx.fillRect(b.x * sx, b.y * sy, Math.max(1.5, b.w * sx), Math.max(1.5, b.h * sy));
     }
 
     for (const n of npcs) {
       ctx.fillStyle = n.done ? '#31c04f' : '#ff8f20';
       ctx.beginPath();
-      ctx.arc(n.x * sx, n.y * sy, 2.6, 0, Math.PI * 2);
+      ctx.arc(n.x * sx, n.y * sy, 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
 

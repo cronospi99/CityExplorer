@@ -38,12 +38,68 @@ export const PALETTE = {
   leafB: '#6fae59',
   leafC: '#4f8a45',
   window: '#54748f',
+  windowDark: '#41586d',
   windowLit: '#ffe8ad',
   metal: '#9aa3ad',
   darkMetal: '#4a4f5a',
   signPlate: '#2b2340',
   signInk: '#ffd447',
+  signAccent: '#19d3ff',
+  /* new-district surfaces */
+  sand: '#e6d5ab',
+  pitch: '#5aa04f',
+  pitchStripe: '#63ab57',
+  clay: '#c1714f',
+  court: '#4f7fa8',
+  track: '#b8563f',
+  awningA: '#f6f2e8',
+  planter: '#8b6a4a',
+  gold: '#e8b64c',
 } as const;
+
+/* ------------------------------------------------------------------ *
+ * Night lighting                                                      *
+ * ------------------------------------------------------------------ */
+
+/**
+ * Surfaces that light up after dark. A merged city cannot switch a light on
+ * per object, so instead every emissive surface is drawn with a material that
+ * registers itself here; `setNightGlow` then drives them all at once from the
+ * day/night cycle. One number, one loop, a city that turns on at dusk.
+ */
+export type Glow = 'window' | 'lamp' | 'sign' | 'head' | 'tail' | 'beacon';
+
+const GLOW_COLOR: Record<Glow, string> = {
+  window: '#ffcf8a',
+  lamp: '#ffdda0',
+  sign: '#ffd447',
+  head: '#fff4d8',
+  tail: '#ff4a30',
+  beacon: '#ffffff',
+};
+
+/** Peak emissive intensity at midnight. */
+const GLOW_PEAK: Record<Glow, number> = {
+  window: 1.25,
+  lamp: 2.2,
+  sign: 1.1,
+  head: 2.4,
+  tail: 1.6,
+  beacon: 2.6,
+};
+
+const glowMats = new Map<Glow, MeshStandardMaterial[]>();
+
+/** 0 = broad daylight, 1 = deep night. */
+export function setNightGlow(night: number): void {
+  for (const [kind, list] of glowMats) {
+    const intensity = GLOW_PEAK[kind] * night;
+    for (const m of list) {
+      m.emissiveIntensity = intensity;
+      m.needsUpdate = false;
+    }
+  }
+}
 
 /* ------------------------------------------------------------------ *
  * See-through cut-out                                                 *
@@ -112,6 +168,9 @@ export interface MatOptions {
   /** Disappear where the player would otherwise be hidden. */
   seeThrough?: boolean;
   roughness?: number;
+  metalness?: number;
+  /** Light this surface up after dark. */
+  glow?: Glow;
 }
 
 const cache = new Map<string, MeshStandardMaterial>();
@@ -124,6 +183,8 @@ export function mat(color: ColorRepresentation, opts: MatOptions = {}): MeshStan
     opts.vertexColors ? 'v' : '-',
     opts.seeThrough ? 's' : '-',
     opts.roughness ?? 0.9,
+    opts.metalness ?? 0,
+    opts.glow ?? '-',
   ].join('|');
 
   let m = cache.get(key);
@@ -132,11 +193,18 @@ export function mat(color: ColorRepresentation, opts: MatOptions = {}): MeshStan
   m = new MeshStandardMaterial({
     color,
     roughness: opts.roughness ?? 0.9,
-    metalness: 0,
+    metalness: opts.metalness ?? 0,
     flatShading: !!opts.flat,
     vertexColors: !!opts.vertexColors,
     map: opts.map ? (textures()[opts.map] as Texture) : null,
   });
+  if (opts.glow) {
+    m.emissive = new Color(GLOW_COLOR[opts.glow]);
+    m.emissiveIntensity = 0;
+    let list = glowMats.get(opts.glow);
+    if (!list) glowMats.set(opts.glow, (list = []));
+    list.push(m);
+  }
   if (opts.seeThrough) applyCutout(m);
   cache.set(key, m);
   return m;

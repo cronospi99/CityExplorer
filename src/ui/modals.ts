@@ -13,6 +13,7 @@ import { BUILDINGS } from '../world/buildings';
 import { DIRECTION_PHRASES, EXTRA_PLACES, GRAMMAR_NOTES, PREPOSITIONS } from '../game/vocab';
 import { sfx, setMuted } from '../core/audio';
 import type { Quality } from '../render/stage';
+import type { CycleSpeed } from '../render/daynight';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T =>
   document.getElementById(id) as T;
@@ -138,6 +139,8 @@ function download(name: string, content: string): void {
 export interface ModalOptions {
   state: GameState;
   onQuality(q: Quality): void;
+  onCycleSpeed(speed: CycleSpeed): void;
+  onSetHour(hour: number): void;
   onResetProgress(): void;
 }
 
@@ -184,6 +187,30 @@ export function wireModals(opts: ModalOptions): void {
     };
   });
 
+  const cycleSeg = $('cycleSeg');
+  cycleSeg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+    b.onclick = () => {
+      cycleSeg.querySelectorAll('button').forEach((x) => x.classList.remove('on'));
+      b.classList.add('on');
+      opts.onCycleSpeed(b.dataset.c as CycleSpeed);
+      localStorage.setItem('city-explorer:cycle', b.dataset.c!);
+      sfx.click();
+    };
+  });
+
+  // Jumping the clock is a teaching control, not a preference: a class looks
+  // at dusk together and then carries on, so this one is deliberately not
+  // remembered between sessions.
+  const timeSeg = $('timeSeg');
+  timeSeg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+    b.onclick = () => {
+      timeSeg.querySelectorAll('button').forEach((x) => x.classList.remove('on'));
+      b.classList.add('on');
+      opts.onSetHour(Number(b.dataset.t));
+      sfx.click();
+    };
+  });
+
   const soundSeg = $('soundSeg');
   soundSeg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
     b.onclick = () => {
@@ -197,13 +224,22 @@ export function wireModals(opts: ModalOptions): void {
   });
 }
 
-/** Restore the graphics / sound choices from a previous session. */
-export function restorePreferences(onQuality: (q: Quality) => void): void {
+/** Restore the graphics / sound / cycle choices from a previous session. */
+export function restorePreferences(
+  onQuality: (q: Quality) => void,
+  onCycleSpeed: (speed: CycleSpeed) => void,
+): void {
   const q = (localStorage.getItem('city-explorer:quality') as Quality | null) ?? autoQuality();
   document.querySelectorAll<HTMLButtonElement>('#qualitySeg button').forEach((b) => {
     b.classList.toggle('on', b.dataset.q === q);
   });
   onQuality(q);
+
+  const cycle = (localStorage.getItem('city-explorer:cycle') as CycleSpeed | null) ?? 'normal';
+  document.querySelectorAll<HTMLButtonElement>('#cycleSeg button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.c === cycle);
+  });
+  onCycleSpeed(cycle);
 
   const sound = localStorage.getItem('city-explorer:sound') !== 'off';
   setMuted(!sound);

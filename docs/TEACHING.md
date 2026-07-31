@@ -4,14 +4,21 @@
 
 | Language point | Where it appears | Tag in the report |
 | --- | --- | --- |
-| Places in town (`a bakery`, `an airport`) | 55 shop signs, discovery toasts, vocabulary book | — |
-| Giving directions | 5 citizens, generated from real routes | `directions` |
-| Prepositions of place | 4 citizens (`between`, `opposite`, `next to`, `on the corner of`) | `prepositions` |
+| Places in town (`a bakery`, `an airport`) | 91 shop signs + 3 parks, discovery toasts, vocabulary book | — |
+| Street names | painted on every kerb, on a blade at every corner, spoken in every route | — |
+| Giving directions | 9 citizens, generated from real routes | `directions` |
+| Prepositions of place | 10 citizens (`between`, `opposite`, `next to`, `on the corner of`) | `prepositions` |
 | `there is` / `there are` | grammar bank | `there-is-are` |
 | `some` / `any` / `no` | grammar bank | `some-any-no` |
 | `much` / `many` / `a lot of` | grammar bank | `much-many-a-lot-of` |
 | `a` / `an` | grammar bank | `a-an` |
 | Countable & uncountable nouns | grammar bank | `countability` |
+| `in` / `on` / `at` | grammar bank | `in-on-at` |
+| Question words (`where`, `how`, `how many`, `what time`) | grammar bank | `wh-questions` |
+
+Every language point in that table has a **mission of its own**, generated from
+the grammar bank's tags: three correct answers each. The missions list is
+therefore the syllabus, in order.
 
 Level: roughly **A2 / pre-intermediate**, ages 10–15. The reading load of a
 directions answer is the hardest part; the grammar items are A1–A2.
@@ -29,6 +36,17 @@ wrong; they are told why and given another go.
 is what makes "go and check, then come back" a legitimate strategy — which is
 the actual skill being taught. The **Check the map** button exists precisely to
 encourage it.
+
+**Except the grammar citizens, who never run out.** Once you have helped one,
+they deal the next item from the bank and keep going, worth a little less XP
+each time. That is what makes a per-language-point mission drillable: a student
+who is weak on `much / many` can stand in front of one citizen and work at it,
+rather than walking the city hoping to meet the right question.
+
+**The clock is a teaching control.** The day/night cycle can be slowed, sped
+up or frozen, and the whole class can be jumped to 07:00, 13:00, 19:00 or 23:00
+from ⚙️ Settings — useful both for `What time does the supermarket close?` and
+for keeping thirty screens showing the same thing.
 
 **Hints cost half the points, never the answer.** Every hint is a question
 back: *"Can you count 'traffic'? One traffic, two traffics…?"* Tests enforce

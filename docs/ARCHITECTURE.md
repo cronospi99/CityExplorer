@@ -14,13 +14,13 @@ src/
 │   └── audio.ts        synthesised SFX, no audio files
 ├── world/              the city as data, then as geometry
 │   ├── layout.ts       street grid, pavements, crossings, blocks
-│   ├── buildings.ts    55 places + spatial relations (left/right/opposite/corner)
+│   ├── buildings.ts    91 places, slot-placed, + spatial relations
 │   ├── city.ts         procedural meshes, merged per material
 │   └── traffic.ts      cars, buses, traffic-light state machine
 ├── entities/
 │   ├── character.ts    shared low-poly rig + walk cycle
 │   ├── player.ts       movement, pedestrian collision rules
-│   ├── npcData.ts      the 16 citizens
+│   ├── npcData.ts      the 32 citizens, their outfits and their small talk
 │   └── npcs.ts         their 3D bodies, name plates and quest markers
 ├── game/               the teaching layer — no three.js in this folder
 │   ├── quests.ts       route BFS → English; relations → prepositions
@@ -30,8 +30,10 @@ src/
 │   └── vocab.ts        reference material for the vocabulary book
 ├── render/
 │   ├── stage.ts        renderer, IBL, fog, orbiting follow camera, quality tiers
+│   ├── daynight.ts     the clock: sun, sky, fog, exposure, stars, night factor
+│   ├── signage.ts      shop fascias, street blades, pavement lettering
 │   ├── textures.ts     procedural canvas textures + UV baking
-│   └── palette.ts      art direction + the see-through cut-out shader
+│   └── palette.ts      art direction, the cut-out shader, the night-glow registry
 └── ui/                 DOM only — never touches three.js
     ├── hud.ts  dialog.ts  modals.ts  victory.ts  minimap.ts  styles.css
 ```
@@ -44,9 +46,19 @@ speaks tiles, which is what makes "two blocks" mean the same thing to the route
 generator, the collision test and the minimap.
 
 Road width lives in one constant, `ROAD_W`. Intersection centres, lane centres,
-crossing geometry, the reach of a pedestrian crossing and the minimap are all
-derived from it, so streets can be widened without touching anything else —
-only the building table has to move, and the tests catch it if it doesn't.
+crossing geometry, the reach of a pedestrian crossing, the land bands between
+the roads, the block bounds used for "on the corner of", the park zones and the
+minimap are all derived from it.
+
+So are the buildings. A place no longer carries coordinates at all: it declares
+a band cell, a side and which slot of how many it occupies, and `footprint()`
+computes the rest — pushed against the street it faces, inset from the kerb by
+exactly one tile, which is what leaves a walkable pavement in front of every
+door. Widening the roads, adding an avenue or growing the grid therefore moves
+every shop with it, and the street on a sign is *derived* from the band, so it
+cannot disagree with the street the door opens onto. The tests assert all of
+this from the layout rather than from hard-coded coordinates, so the suite
+survives the next redesign too.
 
 **`game/` never imports three.js.** That is not tidiness for its own sake: it
 is what makes the quest engine unit-testable in Node, and what would let the
@@ -57,9 +69,28 @@ server-side generator for printable worksheets).
 top of the canvas. It reflows, it is selectable, it is screen-reader-reachable,
 and it costs nothing to restyle.
 
+## Lighting and the clock
+
+`render/daynight.ts` owns one number — the hour — and turns it into a
+`SkySample`: sky gradient, fog colour and distance, key-light direction,
+colour and intensity, hemisphere fill, exposure, environment intensity, star
+opacity, and a single `night` factor from 0 to 1.
+
+Three consumers apply it, and nothing else in the codebase knows what time it
+is. `Stage.applySky` re-tints the environment. `palette.setNightGlow` walks a
+registry of every material created with a `glow` option and drives its emissive
+term, which is how a *merged* city can still switch its windows on: an
+individual mesh cannot be lit, but a material can. `City.setNight` dims the
+unlit road markings (they are `MeshBasicMaterial`, so the sun cannot reach
+them) and fades in the additive pools of lamplight on the pavement.
+
+Windows are split into two buckets at build time — roughly two thirds are wired
+to the night glow and the rest keep their daytime glass — so the skyline after
+dark is not a uniform grid of identical lit squares.
+
 ## Rendering
 
-The city is ~2 200 boxes. Drawn naively that is 2 200 draw calls and a
+The city is ~7 000 boxes. Drawn naively that is 2 200 draw calls and a
 slideshow on a Chromebook. Instead `city.ts` collects geometry into a bag keyed
 by colour and calls `mergeGeometries` once per colour, so the static city is a
 few dozen draw calls. Trees and street furniture use `InstancedMesh`.
@@ -76,8 +107,13 @@ Consequences worth knowing before you edit it:
   conversion, while a box still has its tidy four-vertices-per-face layout.
 - **Colour travels in the mesh, not the material.** Anything with vertex
   colours bakes `surface colour × ambient occlusion` into the colour attribute
-  and shares one white material. Without this, 55 shopfronts meant 55
-  materials and ~200 draw calls.
+  and shares one white material. Without this, 91 shopfronts meant 91
+  materials and hundreds of draw calls.
+- **Canvas textures are the expensive part, not triangles.** Ninety shop
+  fascias at full resolution is fifty megabytes of canvas before a single
+  triangle is drawn, so fascias rasterise at two thirds of their drawing
+  resolution and floating name plates are painted lazily, the first time
+  something asks to show one.
 
 ### Why nothing z-fights
 
@@ -86,6 +122,13 @@ that from happening: the camera's near plane sits at 3 units (it is never
 closer than ~10), which buys a lot of depth precision; and window panes,
 frames and sills are all different sizes at different depths, so no two faces
 ever share a plane.
+
+The same rule applies to anything that moves. Vehicles used to stack a cabin
+and a window band whose top faces landed on exactly the same plane, and every
+car roof in the city flickered. Each part of a vehicle now occupies its own
+depth slice: the glass sits *inside* the cabin, and the roof panel straddles
+its top edge rather than resting on it. The only things that blink are the
+beacons and the hazard indicators, and those are driven by the clock.
 
 Shadows come from a single directional light whose orthographic frustum is
 pinned to the player each frame, so the 2048² shadow map is spent entirely on
@@ -120,7 +163,11 @@ you whether they miscounted blocks or confused left and right.
 - the places (unique ids, on-grid, off-road, doors reachable, symmetric
   neighbour relations)
 - the quests (three distinct options, correct answer present, deterministic,
-  hints never contain the answer)
+  hints never contain the answer, grammar citizens keep dealing new items)
+- the citizens (every one of them stands, and paces, on ground the player can
+  reach; nobody who gives directions ever wanders off their corner)
+- the missions (every language point in the grammar bank has one, and every
+  goal is reachable)
 - saves (round trip, corrupted data, reset)
 
 `npm run smoke` boots the built game in headless Chromium, plays a few seconds,

@@ -17,7 +17,7 @@
 
 import { HROADS, VROADS, INTERSECTIONS, type Intersection } from '../world/layout';
 import { BUILDINGS, doorOf, relationsOf, type Building } from '../world/buildings';
-import { GRAMMAR_BANK, type GrammarTag } from './grammar';
+import { GRAMMAR_BANK, type GrammarItem, type GrammarTag } from './grammar';
 import { mulberry32, shuffle } from '../core/rng';
 import { NPC_DEFS, type NpcDef, type QuestKind } from '../entities/npcData';
 
@@ -43,6 +43,14 @@ export interface Npc extends NpcDef {
   id: number;
   quest: Quest;
   done: boolean;
+  /**
+   * Grammar citizens keep teaching after their first question: every time the
+   * student answers, they deal the next item from the bank. That is what makes
+   * the per-language-point missions reachable with thirty-odd citizens, and it
+   * turns each of them into a little drill station.
+   */
+  practice: boolean;
+  round: number;
 }
 
 /* ------------------------------- routing ------------------------------- */
@@ -245,28 +253,50 @@ function grammarDealer() {
   return () => bank[i++ % bank.length];
 }
 
+/**
+ * The deck the grammar citizens draw from. It is rebuilt by `buildNpcs()`, so
+ * a fresh city always deals the same first hand — the determinism the tests
+ * (and any teacher comparing two students) rely on.
+ */
+let deal = grammarDealer();
+
+function grammarQuest(g: GrammarItem, id: number, round: number): Quest {
+  const quest: Quest = {
+    kind: 'grammar',
+    target: null,
+    q: `Quick English battle! ⚡ Complete the sentence:<br><span class="hl">${g.q}</span>`,
+    correct: g.o[g.c],
+    wrongs: g.o.filter((_, i) => i !== g.c),
+    options: [],
+    explain: `✏️ ${g.e}`,
+    hint: `💡 ${g.h}`,
+    tag: g.tag,
+  };
+  quest.options = shuffle(
+    [quest.correct, ...quest.wrongs],
+    mulberry32(5000 + id * 31 + round * 977),
+  );
+  return quest;
+}
+
+/** Hand a grammar citizen the next item in the deck. */
+export function refreshGrammarQuest(npc: Npc): void {
+  if (npc.type !== 'grammar') return;
+  npc.round += 1;
+  npc.practice = true;
+  npc.quest = grammarQuest(deal(), npc.id, npc.round);
+}
+
 export function buildNpcs(): Npc[] {
-  const deal = grammarDealer();
+  deal = grammarDealer();
   return NPC_DEFS.map((def, id) => {
     const rand = mulberry32(1000 + id * 77);
-    let quest: Quest;
-    if (def.type === 'directions') quest = makeDirectionsQuest(def, rand);
-    else if (def.type === 'find') quest = makeFindQuest(def, rand);
-    else {
-      const g = deal();
-      quest = {
-        kind: 'grammar',
-        target: null,
-        q: `Quick English battle! ⚡ Complete the sentence:<br><span class="hl">${g.q}</span>`,
-        correct: g.o[g.c],
-        wrongs: g.o.filter((_, i) => i !== g.c),
-        options: [],
-        explain: `✏️ ${g.e}`,
-        hint: `💡 ${g.h}`,
-        tag: g.tag,
-      };
+    if (def.type === 'grammar') {
+      return { ...def, id, quest: grammarQuest(deal(), id, 0), done: false, practice: false, round: 0 };
     }
+    const quest =
+      def.type === 'directions' ? makeDirectionsQuest(def, rand) : makeFindQuest(def, rand);
     quest.options = shuffle([quest.correct, ...quest.wrongs], mulberry32(5000 + id * 31));
-    return { ...def, id, quest, done: false };
+    return { ...def, id, quest, done: false, practice: false, round: 0 };
   });
 }

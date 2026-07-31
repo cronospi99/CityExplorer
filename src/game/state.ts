@@ -8,6 +8,7 @@
 
 import type { GrammarTag } from './grammar';
 import { BUILDINGS } from '../world/buildings';
+import { PARKS } from '../world/layout';
 
 export type SkillTag = GrammarTag | 'directions' | 'prepositions';
 
@@ -33,9 +34,11 @@ export interface GameState {
   playtime: number;
   /** Building highlighted by a hint, if any. */
   hintTargetId: string | null;
+  /** Time of day, in hours, so a saved city resumes at the same hour. */
+  clock: number;
 }
 
-export const TOTAL_PLACES = BUILDINGS.length + 1; // +1 for Central Park
+export const TOTAL_PLACES = BUILDINGS.length + PARKS.length;
 
 export function createState(): GameState {
   return {
@@ -51,6 +54,7 @@ export function createState(): GameState {
     champion: false,
     playtime: 0,
     hintTargetId: null,
+    clock: 8.5,
   };
 }
 
@@ -60,6 +64,8 @@ export function statFor(state: GameState, tag: SkillTag): SkillStat {
 
 export const XP_PER_CORRECT = 100;
 export const XP_WITH_HINT = 50;
+/** Repeat questions from a citizen you have already helped: practice, not discovery. */
+export const XP_PRACTICE = 40;
 export const XP_PER_LEVEL = 300;
 
 export function levelOf(score: number): number {
@@ -68,10 +74,10 @@ export function levelOf(score: number): number {
 
 /* ------------------------------ persistence ------------------------------ */
 
-const SAVE_KEY = 'city-explorer:save:v3';
+const SAVE_KEY = 'city-explorer:save:v4';
 
 interface SaveShape {
-  v: 3;
+  v: 4;
   score: number;
   correct: number;
   attempts: number;
@@ -81,13 +87,14 @@ interface SaveShape {
   missionsDone: string[];
   champion: boolean;
   playtime: number;
+  clock: number;
   savedAt: number;
 }
 
 export function saveState(state: GameState): void {
   try {
     const payload: SaveShape = {
-      v: 3,
+      v: 4,
       score: state.score,
       correct: state.correct,
       attempts: state.attempts,
@@ -97,6 +104,7 @@ export function saveState(state: GameState): void {
       missionsDone: [...state.missionsDone],
       champion: state.champion,
       playtime: Math.round(state.playtime),
+      clock: state.clock,
       savedAt: Date.now(),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
@@ -110,7 +118,7 @@ export function loadState(state: GameState): boolean {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return false;
     const data = JSON.parse(raw) as SaveShape;
-    if (data.v !== 3) return false;
+    if (data.v !== 4) return false;
     state.score = data.score ?? 0;
     state.correct = data.correct ?? 0;
     state.attempts = data.attempts ?? 0;
@@ -120,6 +128,7 @@ export function loadState(state: GameState): boolean {
     state.missionsDone = new Set(data.missionsDone ?? []);
     state.champion = !!data.champion;
     state.playtime = data.playtime ?? 0;
+    state.clock = data.clock ?? 8.5;
     state.level = levelOf(state.score);
     return true;
   } catch {
