@@ -1,15 +1,17 @@
 /**
- * Art direction.
+ * Art direction for everything the city builds itself.
  *
- * The reference look (Little Workshop's "Infinitown") is: low-poly geometry
- * with softly rounded edges, a desaturated pastel palette, warm sunlight with
- * a cool sky fill, and a hazy horizon. Everything here is generated in code —
- * no third-party models or textures are used.
+ * The models come from the Kenney kits and bring their own palette (see
+ * `kits.ts`); what is left here is the ground they stand on — asphalt, kerbs,
+ * paving, grass, water, road paint — plus the two mechanisms both halves share:
+ * the night-glow registry and the see-through cut-out.
  *
- * Surfaces are `MeshStandardMaterial` lit by an image-based environment, not
- * flat Lambert: that is where the depth in the shading comes from. Colours are
- * multiplied by a near-white procedural texture (see `textures.ts`) and, where
- * the geometry supports it, by a baked ambient-occlusion vertex colour.
+ * The look is low-poly geometry with softly rounded edges, a desaturated pastel
+ * palette, warm sunlight with a cool sky fill, and a hazy horizon. Surfaces are
+ * `MeshStandardMaterial` lit by an image-based environment, not flat Lambert:
+ * that is where the depth in the shading comes from. Colours are multiplied by a
+ * near-white procedural texture (see `textures.ts`) and, where the geometry
+ * supports it, by a baked ambient-occlusion vertex colour.
  */
 
 import {
@@ -33,16 +35,10 @@ export const PALETTE = {
   curb: '#c2bfb5',
   laneMark: '#f2ecd8',
   crosswalk: '#f4f2ec',
-  trunk: '#8a6a4a',
-  leafA: '#5f9c4f',
-  leafB: '#6fae59',
-  leafC: '#4f8a45',
   window: '#54748f',
-  windowDark: '#41586d',
   windowLit: '#ffe8ad',
   metal: '#9aa3ad',
   darkMetal: '#4a4f5a',
-  signPlate: '#2b2340',
   signInk: '#ffd447',
   signAccent: '#19d3ff',
   /* new-district surfaces */
@@ -52,8 +48,6 @@ export const PALETTE = {
   clay: '#c1714f',
   court: '#4f7fa8',
   track: '#b8563f',
-  awningA: '#f6f2e8',
-  planter: '#8b6a4a',
   gold: '#e8b64c',
 } as const;
 
@@ -90,6 +84,19 @@ const GLOW_PEAK: Record<Glow, number> = {
 
 const glowMats = new Map<Glow, MeshStandardMaterial[]>();
 
+/**
+ * Enrol a material in a night-glow bank.
+ *
+ * `mat()` does this for the procedural surfaces; the kit materials in
+ * `kits.ts` call it directly, because their emissive term is a texture (the
+ * window ramp of the palette atlas) rather than a flat colour.
+ */
+export function registerGlow(kind: Glow, m: MeshStandardMaterial): void {
+  let list = glowMats.get(kind);
+  if (!list) glowMats.set(kind, (list = []));
+  list.push(m);
+}
+
 /** 0 = broad daylight, 1 = deep night. */
 export function setNightGlow(night: number): void {
   for (const [kind, list] of glowMats) {
@@ -124,7 +131,7 @@ export function updateCutout(x: number, y: number, depth: number, radius: number
   cutoutUniforms.uCutRadius.value = radius;
 }
 
-function applyCutout(m: MeshStandardMaterial): void {
+export function applyCutout(m: MeshStandardMaterial): void {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uCutCenter = cutoutUniforms.uCutCenter;
     shader.uniforms.uCutDepth = cutoutUniforms.uCutDepth;
@@ -201,24 +208,9 @@ export function mat(color: ColorRepresentation, opts: MatOptions = {}): MeshStan
   if (opts.glow) {
     m.emissive = new Color(GLOW_COLOR[opts.glow]);
     m.emissiveIntensity = 0;
-    let list = glowMats.get(opts.glow);
-    if (!list) glowMats.set(opts.glow, (list = []));
-    list.push(m);
+    registerGlow(opts.glow, m);
   }
   if (opts.seeThrough) applyCutout(m);
   cache.set(key, m);
   return m;
-}
-
-/** Nudge a colour, so a row of identical shops never looks copy-pasted. */
-export function vary(hex: string, amount: number, rand: () => number): string {
-  const c = new Color(hex);
-  const hsl = { h: 0, s: 0, l: 0 };
-  c.getHSL(hsl);
-  c.setHSL(
-    (hsl.h + (rand() - 0.5) * amount * 0.06 + 1) % 1,
-    Math.min(1, Math.max(0, hsl.s + (rand() - 0.5) * amount * 0.15)),
-    Math.min(1, Math.max(0, hsl.l + (rand() - 0.5) * amount * 0.12)),
-  );
-  return '#' + c.getHexString();
 }

@@ -9,7 +9,8 @@ layer has no rendering dependencies.
 ## Phase 0 — Foundation (done)
 
 - [x] Real project: Vite + TypeScript + three.js, modular, typechecked
-- [x] Procedural 3D city — no third-party assets, no licensing exposure
+- [x] A 3D city built from CC0 Kenney kits, vendored in the repository — real
+      modelled art with no licensing exposure and nothing to fetch at build time
 - [x] The full quest engine ported and made testable without a browser
 - [x] Save/resume, per-language-point progress, CSV export
 - [x] 33 unit tests + a headless browser smoke test, both in CI

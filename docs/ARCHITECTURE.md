@@ -15,8 +15,9 @@ src/
 ├── world/              the city as data, then as geometry
 │   ├── layout.ts       street grid, pavements, crossings, blocks
 │   ├── buildings.ts    91 places, slot-placed, + spatial relations
-│   ├── city.ts         procedural meshes, merged per material
-│   └── traffic.ts      cars, buses, traffic-light state machine
+│   ├── kit.ts          which kit model stands on which plot, and how it is fitted
+│   ├── city.ts         kit models + procedural ground, merged per material
+│   └── traffic.ts      vehicles, traffic-light state machine
 ├── entities/
 │   ├── character.ts    shared low-poly rig + walk cycle
 │   ├── player.ts       movement, pedestrian collision rules
@@ -29,6 +30,7 @@ src/
 │   ├── state.ts        progress + localStorage persistence
 │   └── vocab.ts        reference material for the vocabulary book
 ├── render/
+│   ├── kits.ts         GLB loading, palette atlases, kit materials, night atlas
 │   ├── stage.ts        renderer, IBL, fog, orbiting follow camera, quality tiers
 │   ├── daynight.ts     the clock: sun, sky, fog, exposure, stars, night factor
 │   ├── signage.ts      shop fascias, street blades, pavement lettering
@@ -78,61 +80,88 @@ opacity, and a single `night` factor from 0 to 1.
 
 Three consumers apply it, and nothing else in the codebase knows what time it
 is. `Stage.applySky` re-tints the environment. `palette.setNightGlow` walks a
-registry of every material created with a `glow` option and drives its emissive
+registry of every material registered with a `glow` kind and drives its emissive
 term, which is how a *merged* city can still switch its windows on: an
 individual mesh cannot be lit, but a material can. `City.setNight` dims the
 unlit road markings (they are `MeshBasicMaterial`, so the sun cannot reach
 them) and fades in the additive pools of lamplight on the pavement.
 
-Windows are split into two buckets at build time — roughly two thirds are wired
-to the night glow and the rest keep their daytime glass — so the skyline after
-dark is not a uniform grid of identical lit squares.
+A kit building joins that registry through a texture rather than a colour.
+Kenney's models have no emissive channel and no separate window material — a
+whole block is one mesh sampling one atlas — so `render/kits.ts` derives a night
+copy of each atlas on a canvas at boot: every texel that is glass becomes warm
+lamplight, everything else goes black, and the result is hung on `emissiveMap`.
+Glass is identified by hue, not by luminance: in all five kits the window ramps
+are a pale blue no wall, roof or leaf comes near (`b > r + 55 && b > g + 30`),
+whereas the walls are neutral and the foliage is green-dominant. The warmth is
+then modulated along the ramp, so the shaded side of a building lights a little
+dimmer than the sunlit one and a tower is not a uniform slab of gold.
 
 ## Rendering
 
-The city is ~7 000 boxes. Drawn naively that is 2 200 draw calls and a
-slideshow on a Chromebook. Instead `city.ts` collects geometry into a bag keyed
-by colour and calls `mergeGeometries` once per colour, so the static city is a
-few dozen draw calls. Trees and street furniture use `InstancedMesh`.
+The whole city is a few dozen draw calls, and the reason is the same before and
+after the models arrived: **merge per material.**
+
+- **Kit geometry** carries no material worth keeping, only a UV into its kit's
+  512² palette atlas. `city.ts` collects placed copies into a bag keyed by
+  `(kit, colour variation)` and merges once per bucket, so ninety modelled
+  buildings are eight or so meshes. `KitBag` does the same for props.
+- **Procedural geometry** — the ground, the kerbs, the parks, the stadium —
+  collects into a bag keyed by colour and merges once per colour, with
+  `surface colour × baked ambient occlusion` in the vertex-colour attribute so
+  a whole batch can share one white material.
+- **Trees** are `InstancedMesh`, one per model and colour variation.
 
 Consequences worth knowing before you edit it:
 
 - A merged mesh cannot be moved or hidden individually. Anything that animates
   (vehicles, characters, markers) is deliberately *not* merged.
 - Per-building transparency is therefore impossible, which is why the
-  see-through effect is a screen-space shader patch instead.
-- **Every geometry in a batch must be non-indexed.** `RoundedBoxGeometry` is
-  non-indexed and `BoxGeometry` is indexed, and `mergeGeometries` refuses to
-  mix them, so `box()` normalises everything. UVs are scaled *before* that
-  conversion, while a box still has its tidy four-vertices-per-face layout.
-- **Colour travels in the mesh, not the material.** Anything with vertex
-  colours bakes `surface colour × ambient occlusion` into the colour attribute
-  and shares one white material. Without this, 91 shopfronts meant 91
-  materials and hundreds of draw calls.
+  see-through effect is a screen-space shader patch instead — and it works
+  unchanged on kit materials, because it is a patch on a material, not on a
+  mesh.
+- **A batch must agree about its attributes.** Kenney exports tangents for a
+  normal map that does not exist, and `mergeGeometries` refuses to merge two
+  geometries whose attribute sets differ, so `kits.ts` strips everything except
+  position, normal and UV as each model is loaded. The procedural side has the
+  matching rule: `RoundedBoxGeometry` is non-indexed and `BoxGeometry` is
+  indexed, so `box()` normalises everything to non-indexed.
 - **Canvas textures are the expensive part, not triangles.** Ninety shop
   fascias at full resolution is fifty megabytes of canvas before a single
   triangle is drawn, so fascias rasterise at two thirds of their drawing
   resolution and floating name plates are painted lazily, the first time
   something asks to show one.
+- **The atlases must not mip-map.** Every face samples a few texels of a flat
+  ramp, so a mip level only ever bleeds one swatch into its neighbour. They are
+  loaded with `generateMipmaps = false`, `flipY = false` (glTF UVs run from the
+  top-left) and linear filtering.
 
 ### Why nothing z-fights
 
 Surfaces that are nearly coplanar flicker as the camera moves. Two rules keep
 that from happening: the camera's near plane sits at 3 units (it is never
-closer than ~10), which buys a lot of depth precision; and window panes,
-frames and sills are all different sizes at different depths, so no two faces
-ever share a plane.
-
-The same rule applies to anything that moves. Vehicles used to stack a cabin
-and a window band whose top faces landed on exactly the same plane, and every
-car roof in the city flickered. Each part of a vehicle now occupies its own
-depth slice: the glass sits *inside* the cabin, and the roof panel straddles
-its top edge rather than resting on it. The only things that blink are the
-beacons and the hazard indicators, and those are driven by the clock.
+closer than ~10), which buys a lot of depth precision; and nothing in the city
+is built by laying one flat face on another. The kit models are solid volumes
+that were modelled to intersect rather than touch; the procedural detail that
+survives — kerbs, parapets, park furniture — puts every ledge at its own depth.
+The only things that blink are the beacons and the hazard indicators on the
+vehicles, and those are driven by the clock.
 
 Shadows come from a single directional light whose orthographic frustum is
 pinned to the player each frame, so the 2048² shadow map is spent entirely on
 what is on screen. `Stage.setQuality()` trades that down to 1024² or off.
+
+## Where the models come from
+
+`render/kits.ts` owns the download and the materials; `world/kit.ts` owns the
+decision of what stands where. The split matters: `kit.ts` may choose a model
+and stretch it, but it may not move anything, because the footprint it is
+fitting to is the same one the pavement rule, the door position and the
+direction quests are computed from. [`ASSETS.md`](ASSETS.md) has the details,
+including how to reach for a model that is vendored but not yet loaded.
+
+Loading is asynchronous and happens before `new City()`, which is the one thing
+that changed about boot order. The progress bar follows the real download.
 
 ## Determinism
 
@@ -169,6 +198,9 @@ you whether they miscounted blocks or confused left and right.
 - the missions (every language point in the grammar bank has one, and every
   goal is reachable)
 - saves (round trip, corrupted data, reset)
+- the assets (every model the city asks for exists in the vendored kits, every
+  palette variation the material cache reaches for is on disk, and nothing the
+  city places was left out of the download list)
 
 `npm run smoke` boots the built game in headless Chromium, plays a few seconds,
 answers a question and fails on any console error. It is the "does the city

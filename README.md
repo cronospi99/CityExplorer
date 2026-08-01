@@ -74,43 +74,53 @@ and a compass needle shows which way the camera is looking.
 
 ## The art
 
-Everything you see is generated in code — geometry, colours, signs, characters
-and the sky. There are no model files and no textures beyond the shop-sign
-canvases, which is why the whole game is a few hundred kilobytes and starts
-instantly on a school laptop.
+Every building, tree, vehicle, lamp and street sign is a **GLB model** from one
+of five [Kenney](https://kenney.nl) asset kits — City Kit Commercial, Suburban,
+Industrial and Roads, plus the Car Kit — all CC0 and vendored whole under
+`public/models/`. The ground they stand on is still generated in code, because
+the road markings and the painted street names have to agree with the grid the
+direction quests are computed from. [`docs/ASSETS.md`](docs/ASSETS.md) is the
+full story.
 
-The look is a homage to the technique behind
-[Infinitown](https://demos.littleworkshop.fr/infinitown) by Little Workshop:
-low-poly forms with softly rounded edges, a desaturated pastel palette, warm
-key light with a cool sky fill, and a hazy horizon that swallows the distance.
-None of their assets are used or redistributed — this repository contains no
-third-party art.
+The look is low-poly forms in a desaturated palette, warm key light with a cool
+sky fill, and a hazy horizon that swallows the distance.
 
-Three things do the heavy lifting:
+What does the heavy lifting:
 
+- **One material per kit.** Every model in a kit samples a single 512² palette
+  atlas, so ninety modelled buildings merge into a handful of meshes and the
+  static city is still drawn in a few dozen calls. Swapping the atlas for one of
+  the kit's colour variations recolours a whole building without touching a
+  vertex, which is how a row of shops avoids looking copy-pasted.
 - **Image-based lighting.** A gradient sky is pre-filtered into an environment
   map at boot, so every surface picks up blue from above and green bounce from
   the ground instead of one flat ambient term.
-- **Baked ambient occlusion.** Vertex colours darken the base of every wall and
-  the underside of every ledge — an SSAO pass's worth of depth, for free.
-- **Real geometry, not painted detail.** Window frames, sills, cornices,
-  parapets, balconies, plinths, window boxes, awnings and festoon lights are
-  modelled on *all four* facades, so orbiting the camera reveals a different
-  side of a building rather than a flat back. The landmarks get bespoke
-  shells: the National Stadium is a tiered bowl inside a colonnaded facade
-  under a cantilevered roof, lit by four floodlight towers.
-- **A city that turns on at dusk.** Every emissive surface registers itself
-  with the palette, so one number from the day/night cycle lights sixty
-  thousand triangles' worth of windows, lamps, signs and headlights at once.
-  Street lamps also throw an additive pool of light on the pavement — a
-  hundred real point lights is not something a school laptop will render.
+- **Real geometry, not painted detail.** Balconies, dormers, shopfronts,
+  roof plant, wheels and wing mirrors are modelled on all sides, so orbiting the
+  camera reveals a different face of a building rather than a flat back. The
+  National Stadium — which no kit has anything like — keeps its bespoke shell: a
+  tiered bowl inside a colonnaded facade under a cantilevered roof, lit by four
+  floodlight towers.
+- **A city that turns on at dusk.** Kenney's models have no emissive channel and
+  no separate window material, so the boot derives one: each palette atlas is
+  re-tinted on a canvas, every glass texel becoming warm lamplight and everything
+  else black, and hung on `emissiveMap`. One number from the day/night cycle then
+  lights every window in the city, alongside the lamps, signs and headlights that
+  register with the palette directly. Street lamps also throw an additive pool of
+  light on the pavement — a hundred real point lights is not something a school
+  laptop will render.
 
-Procedural canvas textures (asphalt, paving, plaster, roof tile, grass) are
-UV-baked per geometry so they tile at a constant world size, and everything is
-merged per material. The lettering merges too: every repeat of one street's
-name shares a texture, so the whole city's pavement signage is nine draw calls.
-Floating name plates paint their canvas the first time they are needed, because
-two of the ninety-odd are on screen at any moment.
+Procedural canvas textures (asphalt, paving, grass) are UV-baked per geometry so
+they tile at a constant world size, and everything is merged per material. The
+lettering merges too: every repeat of one street's name shares a texture, so the
+whole city's pavement signage is nine draw calls. Floating name plates paint
+their canvas the first time they are needed, because two of the ninety-odd are on
+screen at any moment.
+
+This is the one thing the models cost: about nine megabytes on first load, where
+the old all-procedural city was a few hundred kilobytes. The loading bar follows
+the real download rather than guessing at it, the browser caches the lot, and
+every lesson after the first starts as fast as it ever did.
 
 The streets run sixteen tiles past the last block and fade into woodland, so
 the map never ends on a visible edge, and the canvas is pinned to the viewport
@@ -124,6 +134,7 @@ materials punch a soft dithered hole around the player's screen position
 ## Documentation
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — how the code is laid out and why
+- [`docs/ASSETS.md`](docs/ASSETS.md) — the 3D kits, their licence and how a model reaches a plot
 - [`docs/TEACHING.md`](docs/TEACHING.md) — curriculum mapping and lesson plans
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — how this becomes a serious product
 
@@ -146,3 +157,9 @@ intranet server, or a folder served locally — no configuration change.
 ## Licence
 
 Code in this repository is MIT licensed. See [`LICENSE`](LICENSE).
+
+The 3D models and their palette textures under `public/models/` are by
+[Kenney](https://kenney.nl) and are released under
+[CC0 1.0](http://creativecommons.org/publicdomain/zero/1.0/) — public domain,
+free for personal, educational and commercial use, attribution not required.
+Each kit folder keeps the `LICENSE.txt` it shipped with. Thank you, Kenney.
