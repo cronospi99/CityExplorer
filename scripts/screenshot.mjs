@@ -100,6 +100,23 @@ if (dialogOpen) {
   await page.click('#dBack').catch(() => {});
 }
 
+// The landmark row on Market Street: the stadium keeps its bespoke shell, the
+// airport and the bus terminal are kit halls. Worth a picture of its own.
+await page.evaluate(() => window.cityExplorer.teleport(24, 47));
+await page.waitForTimeout(900);
+await page.screenshot({ path: `${OUT}/04d-landmarks.png` });
+
+// After dark: street lamps, headlights, shop signs and the window ramps of
+// every kit building should all be lit.
+await page.evaluate(() => {
+  window.cityExplorer.teleport(24, 18);
+  window.cityExplorer.dayNight.setHours(21.5);
+});
+await page.waitForTimeout(900);
+await page.screenshot({ path: `${OUT}/04e-night.png` });
+await page.evaluate(() => window.cityExplorer.dayNight.setHours(9));
+await page.waitForTimeout(400);
+
 await page.click('#btnMissions');
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${OUT}/07-missions.png` });

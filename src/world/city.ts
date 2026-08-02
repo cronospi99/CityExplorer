@@ -1,22 +1,27 @@
 /**
  * City geometry builder.
  *
- * Everything is procedural: streets, kerbs, crossings, ninety-odd shopfronts,
- * three parks, a stadium, an airport, trees, lamps and benches are generated
- * from `layout.ts` + `buildings.ts` and then **merged per material**, so the
- * whole city renders in a few dozen draw calls instead of a few thousand
- * meshes.
+ * The buildings, the trees, the street lamps and the road furniture are Kenney
+ * GLB models (`render/kits.ts`); the ground they stand on — carriageway, kerbs,
+ * paving, road markings and every painted street name — stays procedural,
+ * because it is *derived from the layout* and the direction quests depend on it
+ * agreeing with the grid to the tile.
  *
- * Four things give the result its depth:
- *   1. procedural textures, UV-baked so they tile at a constant world size;
- *   2. ambient occlusion baked into a vertex-colour attribute, which darkens
- *      the base of every wall and the underside of every ledge;
- *   3. real geometry where a texture would lie — window frames, sills,
- *      cornices, parapets, balconies, canopies, planters — on *all four*
- *      facades, so orbiting the camera reveals a different side of the
- *      building rather than a flat back;
+ * Both halves obey the same rule: **merge per material**. A kit model carries
+ * no material of its own worth keeping, only a UV into its kit's palette atlas,
+ * so ninety buildings collapse into one mesh per kit and colour variation
+ * exactly as ninety procedural shells used to collapse into one mesh per
+ * colour. The whole city is still a few dozen draw calls.
+ *
+ * What gives the result its depth:
+ *   1. modelled detail — balconies, shopfronts, dormers, roof plant — instead
+ *      of boxes with a texture pretending to be them;
+ *   2. procedural textures on the ground, UV-baked so they tile at a constant
+ *      world size, with ambient occlusion baked into a vertex-colour attribute;
+ *   3. a night atlas derived from each kit's palette, so the dark end of every
+ *      colour ramp — which is where Kenney draws glass — lights up at dusk;
  *   4. emissive surfaces registered with the palette, so the day/night cycle
- *      can switch every window, lamp and sign on at dusk in one call.
+ *      can switch every window, lamp and sign on in one call.
  */
 
 import {
@@ -26,9 +31,7 @@ import {
   BufferGeometry,
   Color,
   ConeGeometry,
-  CylinderGeometry,
   Group,
-  IcosahedronGeometry,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
@@ -58,8 +61,19 @@ import {
   vColSet,
   type Zone,
 } from './layout';
-import { BUILDINGS, FLOOR_H, GROUND_H, type Building } from './buildings';
-import { PALETTE, mat, vary, type MatOptions } from '../render/palette';
+import { BUILDINGS, type Building } from './buildings';
+import { TREES, shellFor, wantsRoofPlant } from './kit';
+import {
+  kitMaterial,
+  localGeometry,
+  model,
+  placedGeometry,
+  variationCount,
+  type KitMatOptions,
+  type KitName,
+  type Placement,
+} from '../render/kits';
+import { PALETTE, mat, type MatOptions } from '../render/palette';
 import { TILE_SIZE, uvScaleBox, uvScaleUniform } from '../render/textures';
 import {
   labelTexture,
@@ -192,6 +206,44 @@ function ring(
   if (inner > 0.05) {
     box(bags, color, thick, height, inner, cx - halfW + thick / 2, y, cz, opts);
     box(bags, color, thick, height, inner, cx + halfW - thick / 2, y, cz, opts);
+  }
+}
+
+/**
+ * The same trick as `GeoBag`, for kit models.
+ *
+ * Everything a kit exports shares one texture, so the only thing that splits a
+ * batch is which colour variation and which material options a piece wants.
+ * Collect by that, merge once, and a thousand cones, planters, lamps and fences
+ * cost a handful of draw calls.
+ */
+class KitBag {
+  private buckets = new Map<
+    string,
+    { kit: KitName; opts: KitMatOptions; geos: BufferGeometry[] }
+  >();
+
+  add(kit: KitName, name: string, p: Placement, opts: KitMatOptions = {}): void {
+    const key = `${kit}|${opts.variation ?? 0}|${opts.seeThrough ? 's' : '-'}|${
+      opts.litWindows ? 'w' : '-'
+    }|${opts.roughness ?? '-'}`;
+    let bucket = this.buckets.get(key);
+    if (!bucket) this.buckets.set(key, (bucket = { kit, opts, geos: [] }));
+    bucket.geos.push(placedGeometry(model(kit, name), p));
+  }
+
+  flush(parent: Group, cast = true, receive = true): void {
+    for (const bucket of this.buckets.values()) {
+      const merged = mergeGeometries(bucket.geos, false);
+      bucket.geos.forEach((g) => g.dispose());
+      if (!merged) continue;
+      const mesh = new Mesh(merged, kitMaterial(bucket.kit, bucket.opts));
+      mesh.castShadow = cast;
+      mesh.receiveShadow = receive;
+      mesh.matrixAutoUpdate = false;
+      parent.add(mesh);
+    }
+    this.buckets.clear();
   }
 }
 
@@ -601,28 +653,8 @@ function buildStreetBlades(parent: Group): void {
 export interface BuildingView {
   building: Building;
   label: Sprite;
-}
-
-/** Facade descriptor: outward normal and the axis the windows run along. */
-interface Facade {
-  /** Unit outward normal in tile space. */
-  nx: number;
-  nz: number;
-  /** Half-extent of the building along the facade's normal. */
-  depth: number;
-  /** Width of the facade. */
-  width: number;
-  /** Rotation of a plane whose +z faces outward. */
-  rot: number;
-}
-
-function facadesOf(w: number, d: number): Facade[] {
-  return [
-    { nx: 0, nz: 1, depth: d / 2, width: w, rot: 0 },
-    { nx: 0, nz: -1, depth: d / 2, width: w, rot: Math.PI },
-    { nx: 1, nz: 0, depth: w / 2, width: d, rot: Math.PI / 2 },
-    { nx: -1, nz: 0, depth: w / 2, width: d, rot: -Math.PI / 2 },
-  ];
+  /** Height of the shell that actually got built, in tiles. */
+  top: number;
 }
 
 /**
@@ -798,341 +830,121 @@ function buildStadium(bags: GeoBag, b: Building): void {
   }
 }
 
-/** The airport: a glazed terminal, a canopy over the kerb and a control tower. */
-function buildAirport(bags: GeoBag, b: Building): void {
-  const cx = b.x + b.w / 2;
-  const cz = b.y + b.h / 2;
-  const base = CURB;
-  const wall: BoxOpts = { map: 'wall', vertexColors: true, seeThrough: true, ao: base, round: 0.08 };
-  const trim: BoxOpts = { vertexColors: true, seeThrough: true, ao: base };
-  const glass: BoxOpts = { vertexColors: true, seeThrough: true, shade: 1, roughness: 0.12, glow: 'window' };
+/* ------------------------------ kit shells ------------------------------ */
 
-  const H = 4.0;
-  box(bags, b.color, b.w, H, b.h, cx, base + H / 2, cz, wall);
-  // Barrel roof, faked with three stepped slabs.
-  for (let i = 0; i < 3; i++) {
-    const k = i / 3;
-    box(bags, '#dfe4ea', b.w - k * 1.6, 0.24, b.h - k * 0.8, cx, base + H + 0.12 + i * 0.22, cz, trim);
-  }
-  // Glass curtain wall along the street front.
-  box(bags, PALETTE.window, b.w - 1.0, 2.6, 0.14, cx, base + 1.5, b.y - 0.02, glass);
-  for (let i = 0; i <= 8; i++) {
-    box(bags, '#eef1f4', 0.16, 2.7, 0.22, b.x + 0.5 + ((b.w - 1) * i) / 8, base + 1.5, b.y - 0.03, trim);
-  }
-  // Kerbside canopy on slim columns.
-  box(bags, '#eaeef2', b.w - 0.4, 0.16, 1.3, cx, base + 3.05, b.y - 0.6, trim);
-  for (let i = 0; i <= 5; i++) {
-    box(bags, PALETTE.metal, 0.14, 3.0, 0.14, b.x + 0.6 + ((b.w - 1.2) * i) / 5, base + 1.5, b.y - 1.1, trim);
-  }
-  // Windows all the way round: the back of the terminal faces Sunset
-  // Boulevard, and orbiting the camera must never find a blank wall.
-  for (const f of facadesOf(b.w, b.h)) {
-    if (f.nz === -1) continue; // the glazed street front, handled above
-    const cols = Math.max(2, Math.round(f.width / 1.5));
-    const gap = f.width / cols;
-    const ax = f.nz;
-    const az = -f.nx;
-    const across = (v: number) => (f.nx === 0 ? v : 0.12);
-    const along = (v: number) => (f.nx === 0 ? 0.12 : v);
-    for (const y of [base + 1.4, base + 2.9]) {
-      for (let i = 0; i < cols; i++) {
-        const t = -f.width / 2 + gap * (i + 0.5);
-        const px = cx + f.nx * f.depth + ax * t;
-        const pz = cz + f.nz * f.depth + az * t;
-        box(bags, '#eef1f4', across(0.78), 0.86, along(0.78), px + f.nx * 0.02, y, pz + f.nz * 0.02, trim);
-        box(bags, PALETTE.window, across(0.66), 0.74, along(0.66), px + f.nx * 0.06, y, pz + f.nz * 0.06, glass);
-      }
-    }
-  }
-
-  // Control tower at the far end.
-  const tx = b.x + b.w - 1.2;
-  const tz = b.y + b.h - 1.1;
-  box(bags, '#e4e8ee', 0.8, 6.4, 0.8, tx, base + 3.2, tz, { ...wall, round: 0.2 });
-  box(bags, PALETTE.window, 1.5, 1.0, 1.5, tx, base + 6.7, tz, glass);
-  box(bags, '#cdd4dc', 1.7, 0.18, 1.7, tx, base + 7.3, tz, trim);
-  box(bags, PALETTE.darkMetal, 0.08, 1.1, 0.08, tx, base + 7.9, tz, trim);
-  box(bags, '#ff5a4a', 0.18, 0.18, 0.18, tx, base + 8.5, tz, { vertexColors: true, shade: 1, glow: 'beacon' });
+/**
+ * The shop fascia: the canvas sign a student reads to know where they are.
+ *
+ * The kit models come with modelled shopfronts but no words on them, and the
+ * words are the whole point, so every place still gets its own painted board
+ * bolted to the wall that faces the street.
+ */
+function addFascia(group: Group, b: Building, height: number): void {
+  const width = Math.min(b.w * 0.86, 3.4);
+  const sign = new Mesh(
+    new PlaneGeometry(width, width / 4.36),
+    new MeshBasicMaterial({ map: shopSignTexture(b.name, b.emoji, b.color), transparent: true }),
+  );
+  const front = b.face === 'up' ? b.y - 0.08 : b.y + b.h + 0.08;
+  // Above the door but below the first-floor windows, wherever the model put
+  // them: a third of the way up, never so low that a doorway swallows it.
+  sign.position.set(b.x + b.w / 2, CURB + Math.min(2.3, Math.max(1.45, height * 0.3)), front);
+  sign.rotation.y = b.face === 'up' ? Math.PI : 0;
+  group.add(sign);
 }
-
-/** The bus terminal: a long canopy over numbered bays. */
-function buildTerminal(bags: GeoBag, b: Building): void {
-  const cx = b.x + b.w / 2;
-  const cz = b.y + b.h / 2;
-  const base = CURB;
-  const wall: BoxOpts = { map: 'wall', vertexColors: true, seeThrough: true, ao: base, round: 0.07 };
-  const trim: BoxOpts = { vertexColors: true, seeThrough: true, ao: base };
-  const glass: BoxOpts = { vertexColors: true, seeThrough: true, shade: 1, roughness: 0.12, glow: 'window' };
-
-  const H = 3.4;
-  box(bags, b.color, b.w, H, b.h - 1.4, cx, base + H / 2, cz + 0.7, wall);
-  box(bags, '#b8823f', b.w + 0.2, 0.22, b.h - 1.2, cx, base + H + 0.1, cz + 0.7, trim);
-  // Bay canopy along the front, with a bright soffit and slim posts.
-  box(bags, '#e6d3a8', b.w, 0.18, 1.6, cx, base + 2.9, b.y + 0.7, trim);
-  box(bags, '#fdf6e4', b.w - 0.2, 0.05, 1.4, cx, base + 2.8, b.y + 0.7, { vertexColors: true, shade: 1 });
-  const bays = 5;
-  for (let i = 0; i <= bays; i++) {
-    const x = b.x + 0.35 + ((b.w - 0.7) * i) / bays;
-    box(bags, PALETTE.darkMetal, 0.14, 2.8, 0.14, x, base + 1.4, b.y + 0.15, trim);
-  }
-  for (let i = 0; i < bays; i++) {
-    const x = b.x + 0.35 + (b.w - 0.7) * ((i + 0.5) / bays);
-    box(bags, PALETTE.window, 1.2, 1.7, 0.12, x, base + 1.5, b.y + 1.42, glass);
-    box(bags, '#f0e6cc', 0.5, 0.34, 0.1, x, base + 2.55, b.y + 1.4, { ...trim, glow: 'sign' });
-  }
-  // Waiting-hall glazing on the back and the two ends.
-  for (const [nx, nz, width, px, pz] of [
-    [0, 1, b.w, cx, b.y + b.h - 0.02],
-    [-1, 0, b.h - 1.4, b.x + 0.02, cz + 0.7],
-    [1, 0, b.h - 1.4, b.x + b.w - 0.02, cz + 0.7],
-  ] as const) {
-    const cols = Math.max(2, Math.round(width / 1.5));
-    for (let i = 0; i < cols; i++) {
-      const t = -width / 2 + (width / cols) * (i + 0.5);
-      const wx = px + (nx === 0 ? t : 0);
-      const wz = pz + (nx === 0 ? 0 : t);
-      box(bags, '#f4ead2', nx === 0 ? 0.86 : 0.12, 1.5, nx === 0 ? 0.12 : 0.86, wx, base + 1.6, wz, trim);
-      box(bags, PALETTE.window, nx === 0 ? 0.72 : 0.1, 1.36, nx === 0 ? 0.1 : 0.72, wx + nx * 0.05, base + 1.6, wz + nz * 0.05, glass);
-    }
-  }
-}
-
-/* ----------------------------- generic shell ---------------------------- */
 
 function buildBuildings(parent: Group): BuildingView[] {
-  const rand = mulberry32(1337);
+  // The stadium is the one place in the city with no counterpart in any kit, so
+  // it keeps the bespoke shell it always had and still needs a geometry bag.
   const bags: GeoBag = new Map();
+  const roofPlant = new KitBag();
   const views: BuildingView[] = [];
   const signGroup = new Group();
+  const rand = mulberry32(4711);
 
-  const wallOpts = (ao: number): BoxOpts => ({
-    map: 'wall',
-    vertexColors: true,
-    seeThrough: true,
-    ao,
-    round: 0.07,
-  });
-  const trimOpts = (ao: number): BoxOpts => ({ vertexColors: true, seeThrough: true, ao });
-  const roofOpts = (ao: number): BoxOpts => ({
-    map: 'roof',
-    vertexColors: true,
-    seeThrough: true,
-    ao,
-  });
+  interface ShellBatch {
+    kit: KitName;
+    variation: number;
+    geos: BufferGeometry[];
+  }
+  const batches = new Map<string, ShellBatch>();
 
+  let seed = 90210;
   for (const b of BUILDINGS) {
-    const w = b.w;
-    const d = b.h;
-    const cx = b.x + w / 2;
-    const cz = b.y + d / 2;
-    const base = CURB;
-    const body = vary(b.color, 1, rand);
-    // Window frames, sills and cornices are painted woodwork, not a tint of
-    // the wall: a near-white trim is what makes the facade detail read at all.
-    const trim = vary('#f2eee4', 0.6, rand);
-    // Cornices and parapets are masonry, a shade warmer and darker than the
-    // painted window trim, so the two do not merge into one white blur.
-    const cornice = vary('#ddd6c8', 0.5, rand);
-    const street = b.face === 'down' ? 1 : -1; // +z is south
-    const H = b.height;
+    const cx = b.x + b.w / 2;
+    const cz = b.y + b.h / 2;
+    let height: number;
 
-    // Landmarks get their own shell and skip the shop machinery entirely.
-    if (b.landmark) {
-      if (b.landmark === 'stadium') buildStadium(bags, b);
-      else if (b.landmark === 'airport') buildAirport(bags, b);
-      else buildTerminal(bags, b);
-      const sign = new Mesh(
-        new PlaneGeometry(Math.min(w * 0.55, 5.2), Math.min(w * 0.55, 5.2) / 4.36),
-        new MeshBasicMaterial({ map: shopSignTexture(b.name, b.emoji, b.color), transparent: true }),
+    if (b.landmark === 'stadium') {
+      buildStadium(bags, b);
+      height = 5.6;
+    } else {
+      const shell = shellFor(b, (seed += 977));
+      const key = `${shell.kit}|${shell.variation}`;
+      let batch = batches.get(key);
+      if (!batch) batches.set(key, (batch = { kit: shell.kit, variation: shell.variation, geos: [] }));
+      batch.geos.push(
+        placedGeometry(shell.model, {
+          x: cx,
+          y: CURB,
+          z: cz,
+          rotY: shell.rotY,
+          scale: shell.scale,
+        }),
       );
-      const front = b.face === 'up' ? b.y - 0.24 : b.y + d + 0.24;
-      sign.position.set(cx, base + 3.9, front);
-      sign.rotation.y = b.face === 'up' ? Math.PI : 0;
-      signGroup.add(sign);
-      const landmarkLabel = labelSprite(b);
-      landmarkLabel.position.set(cx, base + (b.landmark === 'stadium' ? 7.2 : 6.4), cz);
-      signGroup.add(landmarkLabel);
-      views.push({ building: b, label: landmarkLabel });
-      continue;
-    }
+      height = shell.height;
 
-    /* ---- main volume, with an occasional setback tower ---- */
-    const tall = b.floors >= 5 && rand() < 0.6;
-    const mainH = tall ? GROUND_H + (b.floors - 3) * FLOOR_H : H;
-    box(bags, body, w, mainH, d, cx, base + mainH / 2, cz, wallOpts(base));
-
-    // A plinth of a slightly darker stone: real streets almost never have a
-    // wall meeting the pavement without one, and it hides the seam.
-    box(bags, cornice, w + 0.1, 0.34, d + 0.1, cx, base + 0.17, cz, trimOpts(base));
-
-    // Cornice at the top of the main volume — catches the light and stops the
-    // silhouette reading as a bare extruded rectangle.
-    box(bags, cornice, w + 0.14, 0.12, d + 0.14, cx, base + mainH - 0.06, cz, trimOpts(base));
-    // A string course halfway up breaks tall facades into two readable storeys.
-    if (mainH > 4) {
-      box(bags, cornice, w + 0.08, 0.08, d + 0.08, cx, base + GROUND_H + 0.02, cz, trimOpts(base));
-    }
-
-    let towerW = 0;
-    let towerD = 0;
-    if (tall) {
-      towerW = w * 0.66;
-      towerD = d * 0.72;
-      box(bags, body, towerW, H - mainH, towerD, cx, base + mainH + (H - mainH) / 2, cz, wallOpts(base));
-      box(bags, cornice, towerW + 0.12, 0.12, towerD + 0.12, cx, base + H - 0.06, cz, trimOpts(base));
-    }
-
-    /* ---- parapet roof ---- */
-    const roofW = tall ? towerW : w;
-    const roofD = tall ? towerD : d;
-    box(bags, b.roofColor, roofW + 0.1, 0.1, roofD + 0.1, cx, base + H + 0.05, cz, roofOpts(base));
-    for (const [ox, oz, pw, pd] of [
-      [0, roofD / 2, roofW + 0.1, 0.14],
-      [0, -roofD / 2, roofW + 0.1, 0.14],
-      [roofW / 2, 0, 0.14, roofD + 0.1],
-      [-roofW / 2, 0, 0.14, roofD + 0.1],
-    ] as const) {
-      box(bags, cornice, pw, 0.28, pd, cx + ox, base + H + 0.24, cz + oz, trimOpts(base));
-    }
-    // Rooftop clutter: plant, water tank, stair head, antenna, roof garden.
-    if (rand() < 0.75) {
-      box(bags, PALETTE.metal, 0.55, 0.38, 0.55, cx + (rand() - 0.5) * (roofW - 1.1), base + H + 0.29, cz + (rand() - 0.5) * (roofD - 1), trimOpts(base));
-    }
-    if (rand() < 0.4) {
-      box(bags, trim, 0.7, 0.6, 0.7, cx - roofW * 0.25, base + H + 0.4, cz + roofD * 0.2, trimOpts(base));
-    }
-    if (rand() < 0.35) {
-      box(bags, PALETTE.darkMetal, 0.08, 1.3, 0.08, cx + roofW / 2 - 0.35, base + H + 0.75, cz, trimOpts(base));
-    }
-    if (rand() < 0.3 && roofW > 2.4) {
-      // A little roof terrace: two planters and a parasol post.
-      for (const s of [-1, 1]) {
-        box(bags, PALETTE.planter, 0.9, 0.26, 0.34, cx + s * roofW * 0.24, base + H + 0.23, cz - roofD * 0.22, trimOpts(base));
-        box(bags, PALETTE.leafA, 0.78, 0.22, 0.26, cx + s * roofW * 0.24, base + H + 0.42, cz - roofD * 0.22, { vertexColors: true, shade: 1, flat: true });
-      }
-    }
-
-    /* ---- windows on every facade ---- */
-    const glassLit: BoxOpts = { vertexColors: true, seeThrough: true, shade: 1, roughness: 0.14, glow: 'window' };
-    const glassDark: BoxOpts = { vertexColors: true, seeThrough: true, shade: 1, roughness: 0.14 };
-    for (const f of facadesOf(w, d)) {
-      const surfX = cx + f.nx * f.depth;
-      const surfZ = cz + f.nz * f.depth;
-      const isStreet = f.nz === street && f.nx === 0;
-      const cols = Math.max(1, Math.round(f.width / 1.25));
-      const gap = f.width / cols;
-      // Along-facade unit vector (perpendicular to the normal, in the ground plane).
-      const ax = f.nz;
-      const az = -f.nx;
-      // Thickness across vs along the facade, so one call site works for both
-      // the north/south walls and the east/west walls.
-      const across = (v: number) => (f.nx === 0 ? v : 0.12);
-      const along = (v: number) => (f.nx === 0 ? 0.12 : v);
-
-      for (let floor = 1; floor < b.floors; floor++) {
-        const y = base + GROUND_H + (floor - 1) * FLOOR_H + FLOOR_H * 0.5;
-        if (y + 0.5 > base + mainH) break;
-        for (let i = 0; i < cols; i++) {
-          const t = -f.width / 2 + gap * (i + 0.5);
-          const px = surfX + ax * t;
-          const pz = surfZ + az * t;
-          const ww = Math.min(0.56, gap * 0.42);
-          const wh = 0.52;
-          // Roughly two thirds of the flats have their lights on at night; the
-          // rest keep their daytime glass, so the skyline is not a uniform grid
-          // of identical lit squares.
-          const lit = rand() < 0.62;
-          // Casement frame, then the pane standing slightly proud of it: two
-          // different sizes at two different depths, so no two faces are ever
-          // coplanar and nothing can z-fight.
-          box(bags, trim, across(ww + 0.11), wh + 0.11, along(ww + 0.11), px + f.nx * 0.02, y, pz + f.nz * 0.02, trimOpts(base));
-          box(bags, lit ? PALETTE.window : PALETTE.windowDark, across(ww), wh, along(ww), px + f.nx * 0.06, y, pz + f.nz * 0.06, lit ? glassLit : glassDark);
-          // Sill.
-          box(bags, trim, across(ww + 0.2), 0.07, along(ww + 0.2), px + f.nx * 0.07, y - wh / 2 - 0.09, pz + f.nz * 0.07, trimOpts(base));
-          // Every so often a window box of geraniums.
-          if (rand() < 0.16) {
-            box(bags, PALETTE.planter, across(ww + 0.16), 0.13, along(ww + 0.16), px + f.nx * 0.13, y - wh / 2 - 0.19, pz + f.nz * 0.13, trimOpts(base));
-            box(bags, '#d0587a', across(ww + 0.1), 0.1, along(ww + 0.1), px + f.nx * 0.14, y - wh / 2 - 0.09, pz + f.nz * 0.14, { vertexColors: true, shade: 1, flat: true });
-          }
-        }
-        // A balcony every so often, only away from the shopfront.
-        if (!isStreet && f.width > 2.4 && rand() < 0.28) {
-          box(bags, trim, f.nx === 0 ? f.width * 0.5 : 0.5, 0.1, f.nx === 0 ? 0.5 : f.width * 0.5, surfX + f.nx * 0.25, y - 0.42, surfZ + f.nz * 0.25, trimOpts(base));
-          box(bags, trim, f.nx === 0 ? f.width * 0.5 : 0.08, 0.34, f.nx === 0 ? 0.08 : f.width * 0.5, surfX + f.nx * 0.48, y - 0.2, surfZ + f.nz * 0.48, trimOpts(base));
-        }
-      }
-
-      /* ---- ground floor ---- */
-      if (isStreet) {
-        // Shopfront glazing, door, awning, sign.
-        box(bags, PALETTE.window, across(w * 0.62), 1.15, along(w * 0.62), surfX + f.nx * 0.05, base + 1.0, surfZ + f.nz * 0.05, glassLit);
-        box(bags, trim, across(w * 0.68), 0.14, along(w * 0.68), surfX + f.nx * 0.09, base + 0.35, surfZ + f.nz * 0.09, trimOpts(base));
-        box(bags, '#4a3527', across(0.66), 1.5, along(0.66), surfX + f.nx * 0.07 + ax * (-w * 0.32 + 0.45), base + 0.75, surfZ + f.nz * 0.07 + az * (-w * 0.32 + 0.45), trimOpts(base));
-        // Two steps up to the door, and a brass handle.
-        box(bags, cornice, across(1.0), 0.09, along(1.0), surfX + f.nx * 0.34 + ax * (-w * 0.32 + 0.45), base + 0.045, surfZ + f.nz * 0.34 + az * (-w * 0.32 + 0.45), trimOpts(base));
-        box(bags, PALETTE.gold, across(0.1), 0.1, along(0.1), surfX + f.nx * 0.4 + ax * (-w * 0.32 + 0.72), base + 0.82, surfZ + f.nz * 0.4 + az * (-w * 0.32 + 0.72), { vertexColors: true, shade: 1, metalness: 0.4, roughness: 0.35 });
-
-        const stripes = Math.max(3, Math.round(w / 0.5));
-        const stripeW = (w * 0.88) / stripes;
-        for (let i = 0; i < stripes; i++) {
-          const t = -w * 0.44 + stripeW * (i + 0.5);
-          box(bags, i % 2 ? PALETTE.awningA : b.roofColor, f.nx === 0 ? stripeW : 0.5, 0.1, f.nx === 0 ? 0.5 : stripeW, surfX + f.nx * 0.26 + ax * t, base + 1.78, surfZ + f.nz * 0.26 + az * t, trimOpts(base));
-        }
-        // Awning brackets.
-        for (const s of [-1, 1]) {
-          box(bags, PALETTE.darkMetal, f.nx === 0 ? 0.07 : 0.42, 0.07, f.nx === 0 ? 0.42 : 0.07, surfX + f.nx * 0.22 + ax * s * w * 0.42, base + 1.72, surfZ + f.nz * 0.22 + az * s * w * 0.42, trimOpts(base));
-        }
-        // A string of festoon lights under the awning: nothing by day, a warm
-        // dotted line along the whole street after dark.
-        const bulbs = Math.max(3, Math.round(w * 1.6));
-        for (let i = 0; i < bulbs; i++) {
-          const t = -w * 0.42 + (w * 0.84 * (i + 0.5)) / bulbs;
-          box(bags, PALETTE.windowLit, 0.08, 0.08, 0.08, surfX + f.nx * 0.42 + ax * t, base + 1.62, surfZ + f.nz * 0.42 + az * t, { vertexColors: true, shade: 1, glow: 'lamp' });
-        }
-        // Planters flanking the door.
-        for (const s of [-1, 1]) {
-          box(bags, PALETTE.planter, 0.34, 0.36, 0.34, surfX + f.nx * 0.42 + ax * s * w * 0.36, base + 0.18, surfZ + f.nz * 0.42 + az * s * w * 0.36, { ...trimOpts(base), round: 0.05 });
-          box(bags, PALETTE.leafB, 0.4, 0.3, 0.4, surfX + f.nx * 0.42 + ax * s * w * 0.36, base + 0.5, surfZ + f.nz * 0.42 + az * s * w * 0.36, { vertexColors: true, shade: 1, flat: true });
-        }
-
-        const signW = Math.min(w * 0.9, 3.6);
-        const signMesh = new Mesh(
-          new PlaneGeometry(signW, signW / 4.36),
-          new MeshBasicMaterial({ map: shopSignTexture(b.name, b.emoji, b.color), transparent: true }),
-        );
-        signMesh.position.set(surfX + f.nx * 0.06, base + 2.06, surfZ + f.nz * 0.06);
-        signMesh.rotation.y = f.rot;
-        signGroup.add(signMesh);
-        // A slim lit box behind the fascia so the sign reads as illuminated.
-        box(bags, PALETTE.signPlate, across(signW + 0.1), signW / 4.36 + 0.1, along(signW + 0.1), surfX + f.nx * 0.02, base + 2.06, surfZ + f.nz * 0.02, { vertexColors: true, shade: 1, glow: 'sign' });
-      } else {
-        // Plain ground floor elsewhere: a service door and low windows.
-        const gCols = Math.max(1, Math.round(f.width / 1.6));
-        const gGap = f.width / gCols;
-        for (let i = 0; i < gCols; i++) {
-          const t = -f.width / 2 + gGap * (i + 0.5);
-          const ww = Math.min(0.5, gGap * 0.36);
-          box(bags, trim, across(ww + 0.11), 0.86, along(ww + 0.11), surfX + f.nx * 0.02 + ax * t, base + 1.2, surfZ + f.nz * 0.02 + az * t, trimOpts(base));
-          box(bags, PALETTE.window, across(ww), 0.74, along(ww), surfX + f.nx * 0.06 + ax * t, base + 1.2, surfZ + f.nz * 0.06 + az * t, glassDark);
-        }
+      // A chimney or a settling tank on the works and the depots: it is what
+      // tells you at a glance that the shed is a shed and not a shop.
+      if (shell.kit === 'industrial' && wantsRoofPlant(b)) {
+        const ox = (rand() - 0.5) * b.w * 0.5;
+        const oz = (rand() - 0.5) * b.h * 0.4;
+        // Sunk a little into the roof rather than balanced on it, because a
+        // kit hall's roof is rarely flat and a floating chimney reads at once.
+        const roof = CURB + height * 0.86;
         if (rand() < 0.5) {
-          box(bags, PALETTE.darkMetal, across(0.6), 1.3, along(0.6), surfX + f.nx * 0.05 + ax * (f.width * 0.32), base + 0.65, surfZ + f.nz * 0.05 + az * (f.width * 0.32), trimOpts(base));
+          roofPlant.add('industrial', 'chimney-large', {
+            x: cx + ox,
+            y: roof,
+            z: cz + oz,
+            scale: 0.45,
+          });
+        } else {
+          roofPlant.add('industrial', 'detail-tank', {
+            x: cx + ox,
+            y: roof,
+            z: cz + oz,
+            rotY: rand() < 0.5 ? 0 : Math.PI / 2,
+            scale: 1.1,
+          });
         }
-        // Air-conditioning units and a downpipe: the back of a building is
-        // never as tidy as the front, and saying so is what sells it.
-        if (rand() < 0.55) {
-          box(bags, PALETTE.metal, across(0.42), 0.34, along(0.42), surfX + f.nx * 0.2 + ax * (f.width * 0.2), base + 2.5, surfZ + f.nz * 0.2 + az * (f.width * 0.2), trimOpts(base));
-        }
-        box(bags, cornice, across(0.14), mainH - 0.4, along(0.14), surfX + f.nx * 0.08 + ax * (f.width * 0.44), base + mainH / 2, surfZ + f.nz * 0.08 + az * (f.width * 0.44), trimOpts(base));
       }
     }
 
+    addFascia(signGroup, b, height);
     const label = labelSprite(b);
-    label.position.set(cx, base + H + 1.3, cz);
+    label.position.set(cx, CURB + height + 1.3, cz);
     signGroup.add(label);
-    views.push({ building: b, label });
+    views.push({ building: b, label, top: CURB + height });
   }
 
+  // One mesh per kit and colour variation: eight or so draw calls for ninety
+  // buildings, which is what makes a city of modelled facades affordable.
+  for (const batch of batches.values()) {
+    const merged = mergeGeometries(batch.geos, false);
+    batch.geos.forEach((g) => g.dispose());
+    if (!merged) continue;
+    const mesh = new Mesh(
+      merged,
+      kitMaterial(batch.kit, { variation: batch.variation, seeThrough: true, litWindows: true }),
+    );
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    parent.add(mesh);
+  }
+
+  roofPlant.flush(parent);
   flush(bags, parent);
   parent.add(signGroup);
   return views;
@@ -1222,78 +1034,83 @@ function treeSpots(): TreeSpot[] {
   return spots;
 }
 
+/**
+ * Trees.
+ *
+ * Two models from the suburban kit, in as many colour variations as the kit
+ * ships, dropped into the same spots the procedural blobs used to fill. Each
+ * (model, variation) pair is one `InstancedMesh`, so the whole woodland —
+ * parks, kerbs, gardens and the belt beyond the city limits — is eight draw
+ * calls for a couple of thousand trees.
+ */
 function buildVegetation(parent: Group): void {
   const rand = mulberry32(21);
   const spots = treeSpots();
+  const variations = variationCount('suburban');
 
-  const trunkGeo = new CylinderGeometry(0.08, 0.14, 1, 7);
-  trunkGeo.translate(0, 0.5, 0);
-  const trunks = new InstancedMesh(
-    trunkGeo,
-    mat(PALETTE.trunk, { flat: true, roughness: 1 }),
-    spots.length,
-  );
-  trunks.castShadow = true;
-  trunks.receiveShadow = true;
-  parent.add(trunks);
+  const buckets = new Map<string, TreeSpot[]>();
+  for (const s of spots) {
+    // `kind` came from the old three-species split; two models and several
+    // palettes cover the same ground.
+    const key = `${s.kind % TREES.length}|${Math.floor(rand() * variations)}`;
+    let list = buckets.get(key);
+    if (!list) buckets.set(key, (list = []));
+    list.push(s);
+  }
 
-  // Three species, each built from two stacked blobs so canopies read as
-  // volumes rather than single spheres.
-  const canopies: { geo: BufferGeometry; color: string; lift: number }[] = [
-    { geo: new IcosahedronGeometry(0.66, 0), color: PALETTE.leafA, lift: 1.05 },
-    { geo: new ConeGeometry(0.72, 1.7, 8), color: PALETTE.leafC, lift: 1.35 },
-    { geo: new IcosahedronGeometry(0.6, 0), color: PALETTE.leafB, lift: 1.0 },
-  ];
-  const buckets: TreeSpot[][] = [[], [], []];
-  spots.forEach((s) => buckets[s.kind].push(s));
-
-  spots.forEach((s, i) => {
-    dummy.position.set(s.x, CURB, s.z);
-    dummy.scale.set(s.s, s.s * (0.9 + rand() * 0.5), s.s);
-    dummy.rotation.set(0, rand() * Math.PI, 0);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
-  });
-  trunks.instanceMatrix.needsUpdate = true;
-
-  canopies.forEach((c, k) => {
-    const bucket = buckets[k];
-    if (!bucket.length) return;
-    // Two layers per species: a big lower blob and a smaller crown.
-    for (const layer of [0, 1]) {
-      const mesh = new InstancedMesh(
-        c.geo,
-        mat(layer ? vary(c.color, 2, mulberry32(k + 5)) : c.color, {
-          flat: true,
-          roughness: 1,
-        }),
-        bucket.length,
-      );
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      bucket.forEach((s, i) => {
-        const scale = s.s * (layer ? 0.66 : 1) * (0.92 + rand() * 0.3);
-        dummy.position.set(s.x, CURB + s.s * (c.lift + layer * 0.55), s.z);
-        dummy.scale.setScalar(scale);
-        dummy.rotation.set(rand() * 0.3, rand() * Math.PI, rand() * 0.3);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      parent.add(mesh);
-    }
-  });
+  for (const [key, list] of buckets) {
+    const [which, variation] = key.split('|').map(Number);
+    const mesh = new InstancedMesh(
+      localGeometry(model('suburban', TREES[which])),
+      kitMaterial('suburban', { variation, roughness: 0.85 }),
+      list.length,
+    );
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    list.forEach((s, i) => {
+      // The kit trees are slender next to the old blobs; 2.7 puts a street
+      // tree back at roughly the height of a first-floor window.
+      const scale = s.s * 2.7;
+      dummy.position.set(s.x, CURB, s.z);
+      dummy.scale.set(scale, scale * (0.88 + rand() * 0.4), scale);
+      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    parent.add(mesh);
+  }
 }
+
+/** Kit lamp posts are 0.67 units tall; the city's stand about three tiles. */
+const LAMP_SCALE = 4.4;
+/** How far the arm of a kit lamp reaches from its pole, once scaled. */
+const LAMP_REACH = 0.2 * LAMP_SCALE;
+
+/**
+ * Point a kit street lamp's arm along (`ax`, `az`).
+ *
+ * Every lamp in the roads kit hangs its arm towards -Z, so the rotation that
+ * puts it over the carriageway is the angle from -Z to the direction wanted.
+ */
+const lampRotation = (ax: number, az: number): number => Math.atan2(-ax, -az);
 
 function buildStreetProps(parent: Group, lamplight: Lamplight): void {
   const bags: GeoBag = new Map();
+  const props = new KitBag();
   const rand = mulberry32(515);
   const pools: { x: number; z: number; r: number }[] = [];
   const trim: BoxOpts = { vertexColors: true, ao: CURB };
   const lamp: BoxOpts = { vertexColors: true, shade: 1, glow: 'lamp' };
   const half = ROAD_W / 2;
 
-  // Lamp posts on every corner of every block.
+  /** The lit lens under a lamp housing, plus the pool it throws on the ground. */
+  const lampLight = (x: number, z: number, r: number): void => {
+    box(bags, PALETTE.windowLit, 0.34, 0.09, 0.26, x, CURB + LAMP_SCALE * 0.6, z, lamp);
+    pools.push({ x, z, r });
+  };
+
+  // Lamp posts on every corner of every block, arms reaching over the road.
   for (const it of INTERSECTIONS) {
     for (const [dx, dz] of [
       [-half - 0.6, -half - 0.6],
@@ -1303,10 +1120,16 @@ function buildStreetProps(parent: Group, lamplight: Lamplight): void {
     ] as const) {
       const x = it.cx + dx;
       const z = it.cy + dz;
-      box(bags, PALETTE.darkMetal, 0.12, 3.4, 0.12, x, CURB + 1.7, z, { ...trim, round: 0.05 });
-      box(bags, PALETTE.darkMetal, 0.7, 0.1, 0.14, x - Math.sign(dx) * 0.34, CURB + 3.4, z, trim);
-      box(bags, PALETTE.windowLit, 0.44, 0.12, 0.26, x - Math.sign(dx) * 0.62, CURB + 3.32, z, lamp);
-      pools.push({ x: x - Math.sign(dx) * 0.62, z, r: 3.0 });
+      const ax = -Math.sign(dx);
+      props.add('roads', 'light-curved', {
+        x,
+        y: CURB,
+        z,
+        rotY: lampRotation(ax, 0),
+        scale: LAMP_SCALE,
+        anchor: 'origin',
+      });
+      lampLight(x + ax * LAMP_REACH, z, 3.0);
       // A short bollard row keeps cars off the corner and gives the crossing
       // a visible edge from above.
       for (let i = 0; i < 3; i++) {
@@ -1315,15 +1138,49 @@ function buildStreetProps(parent: Group, lamplight: Lamplight): void {
     }
   }
 
-  // Mid-block lamps, so the long new avenues are not dark between corners.
+  // Mid-block lamps, so the long new avenues are not dark between corners. A
+  // twin-headed lamp on the kerb lights both pavement and carriageway.
   for (const r of HROADS) {
     for (let x = 4; x < GW; x += 9) {
       if (vColSet.has(Math.floor(x))) continue;
       for (const z of [r.rows[0] - 0.55, r.rows[ROAD_W - 1] + 1.55]) {
-        box(bags, PALETTE.darkMetal, 0.11, 3.2, 0.11, x, CURB + 1.6, z, { ...trim, round: 0.05 });
-        box(bags, PALETTE.windowLit, 0.34, 0.14, 0.34, x, CURB + 3.24, z, lamp);
-        pools.push({ x, z, r: 2.7 });
+        const towardsRoad = z < r.rows[0] ? 1 : -1;
+        props.add('roads', 'light-curved-double', {
+          x,
+          y: CURB,
+          z,
+          rotY: lampRotation(0, towardsRoad),
+          scale: LAMP_SCALE,
+          anchor: 'origin',
+        });
+        lampLight(x, z + towardsRoad * LAMP_REACH, 2.7);
       }
+    }
+  }
+
+  // Roadworks: a cone and a barrier on one corner of a few junctions, because
+  // a city with nothing out of place does not look like a city.
+  for (const it of INTERSECTIONS) {
+    if (rand() < 0.7) continue;
+    const x = it.cx + half + 1.4;
+    const z = it.cy - half - 1.4;
+    props.add('roads', 'construction-barrier', { x, y: CURB, z, scale: 4, rotY: Math.PI / 2 });
+    for (let i = 0; i < 3; i++) {
+      props.add('roads', 'construction-cone', { x: x + 0.5, y: CURB, z: z + 0.5 + i * 0.6, scale: 4 });
+    }
+  }
+
+  // Direction signs on the verge where each avenue leaves town, angled back at
+  // the traffic coming in so the city reads as somewhere you arrive at.
+  for (const r of VROADS) {
+    for (const s of [-1, 1]) {
+      props.add('roads', 'sign-highway', {
+        x: r.cols[0] + (s < 0 ? -1.6 : ROAD_W + 1.6),
+        y: 0,
+        z: s < 0 ? -ROAD_OVERRUN * 0.7 : GH + ROAD_OVERRUN * 0.7,
+        rotY: s < 0 ? Math.PI : 0,
+        scale: 2.4,
+      });
     }
   }
 
@@ -1369,7 +1226,43 @@ function buildStreetProps(parent: Group, lamplight: Lamplight): void {
     }
   }
 
+  // Café parasols and planters on the pavement in front of the shops, so a
+  // street is never a bare strip of paving.
+  for (const b of BUILDINGS) {
+    if (b.landmark || rand() < 0.45) continue;
+    const front = b.face === 'up' ? b.y - 0.55 : b.y + b.h + 0.55;
+    const facing = b.face === 'up' ? Math.PI : 0;
+    if (rand() < 0.55) {
+      props.add(
+        'commercial',
+        'detail-parasol-' + (rand() < 0.5 ? 'a' : 'b'),
+        {
+          x: b.x + b.w * (0.25 + rand() * 0.5),
+          y: CURB,
+          z: front,
+          rotY: rand() * Math.PI * 2,
+          scale: 2.2,
+        },
+        { variation: Math.floor(rand() * variationCount('commercial')) },
+      );
+    } else {
+      props.add(
+        'suburban',
+        'planter',
+        {
+          x: b.x + b.w * (0.2 + rand() * 0.6),
+          y: CURB,
+          z: front,
+          rotY: facing,
+          scale: 2.4,
+        },
+        { variation: Math.floor(rand() * variationCount('suburban')) },
+      );
+    }
+  }
+
   lamplight.build(parent, pools);
+  props.flush(parent);
   flush(bags, parent);
 }
 
@@ -1427,11 +1320,36 @@ function buildCentralPark(bags: GeoBag, p: Zone): void {
     box(bags, '#3f6f9c', 0.36, 0.08, 0.22, gx + 0.8, CURB + 0.52, gz + s * 0.38, trim);
   }
 
-  // Flower beds along the north edge.
+}
+
+/**
+ * Kit dressing for the parks: a rail along the street edge, planters where the
+ * flower beds are and a run of stepping stones off the main path.
+ */
+function dressCentralPark(props: KitBag, p: Zone): void {
+  const rand = mulberry32(88);
+  // Park railing along the north edge, in whole fence sections.
+  const FENCE = 0.48 * 2.6;
+  for (let x = p.x + 0.7; x < p.x + p.w - 0.7; x += FENCE) {
+    props.add('suburban', 'fence', { x: x + FENCE / 2, y: CURB, z: p.y + 0.45, scale: 2.6 });
+  }
   for (let i = 0; i < 4; i++) {
-    const x = p.x + 0.9 + i * 1.7;
-    box(bags, PALETTE.planter, 1.3, 0.2, 0.6, x, CURB + 0.12, p.y + 0.75, trim);
-    box(bags, i % 2 ? '#d0587a' : '#e8b64c', 1.15, 0.16, 0.46, x, CURB + 0.3, p.y + 0.75, { vertexColors: true, shade: 1, flat: true });
+    props.add(
+      'suburban',
+      'planter',
+      { x: p.x + 0.9 + i * 1.7, y: CURB, z: p.y + 1.1, scale: 2.6 },
+      { variation: i % variationCount('suburban') },
+    );
+  }
+  // Stepping stones wandering from the plaza towards the pond.
+  for (let i = 0; i < 7; i++) {
+    props.add('suburban', 'path-stones-short', {
+      x: p.x + p.w / 2 - i * 0.42,
+      y: CURB + 0.05,
+      z: p.y + p.h / 2 - 0.6 - i * 0.5,
+      rotY: (rand() - 0.5) * 0.6,
+      scale: 2.4,
+    });
   }
 }
 
@@ -1537,12 +1455,15 @@ function buildSportsPark(bags: GeoBag, p: Zone): void {
 
 function buildParks(parent: Group): Sprite[] {
   const bags: GeoBag = new Map();
+  const props = new KitBag();
   const labels: Sprite[] = [];
   const signGroup = new Group();
 
   for (const p of PARKS) {
-    if (p.kind === 'central') buildCentralPark(bags, p);
-    else if (p.kind === 'riverside') buildRiversidePark(bags, p);
+    if (p.kind === 'central') {
+      buildCentralPark(bags, p);
+      dressCentralPark(props, p);
+    } else if (p.kind === 'riverside') buildRiversidePark(bags, p);
     else buildSportsPark(bags, p);
 
     // Timber entrance sign on two posts, facing the street the park is on.
@@ -1569,6 +1490,7 @@ function buildParks(parent: Group): Sprite[] {
     labels.push(label);
   }
 
+  props.flush(parent);
   flush(bags, parent, true, true);
   parent.add(signGroup);
   return labels;
@@ -1586,12 +1508,15 @@ export class City {
   private painter = new DecalPainter();
   private lamplight = new Lamplight();
   private zoneLabels: Sprite[];
+  /** Where the roof of each place ended up, so the hint arrow clears it. */
+  private tops = new Map<string, number>();
 
   constructor() {
     buildGround(this.group, this.painter);
     buildPavementNames(this.group, this.painter);
     this.zoneLabels = buildParks(this.group);
     this.views = buildBuildings(this.group);
+    for (const v of this.views) this.tops.set(v.building.id, v.top);
     buildVegetation(this.group);
     buildStreetProps(this.group, this.lamplight);
     buildStreetBlades(this.group);
@@ -1654,7 +1579,9 @@ export class City {
       this.hintMarker.visible = true;
       this.hintMarker.position.set(
         hintTarget.x + hintTarget.w / 2,
-        CURB + hintTarget.height + 2.1 + Math.sin(time * 3) * 0.18,
+        (this.tops.get(hintTarget.id) ?? CURB + hintTarget.height) +
+          2.1 +
+          Math.sin(time * 3) * 0.18,
         hintTarget.y + hintTarget.h / 2,
       );
       this.hintMarker.rotation.y = time * 1.4;
