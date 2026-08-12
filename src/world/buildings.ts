@@ -28,7 +28,11 @@ import { mulberry32 } from '../core/rng';
 
 export type Facing = 'up' | 'down';
 
-/** Landmarks that get bespoke geometry instead of the generic shop shell. */
+/**
+ * Places too big to be a shop: they take a whole band cell, they get no
+ * pavement furniture in front of them, and the stadium — which no kit has
+ * anything like — gets a bespoke procedural shell instead of a model.
+ */
 export type Landmark = 'stadium' | 'airport' | 'terminal';
 
 export interface Building {
@@ -45,16 +49,17 @@ export interface Building {
   h: number;
   street: string;
   face: Facing;
-  /** Derived at load time — used by the 3D city builder. */
+  /**
+   * Derived at load time. `world/kit.ts` reads both: the floor count picks
+   * which kit a place is built from, and the height is the one the fitted model
+   * aims at.
+   */
   height: number;
   floors: number;
-  roofColor: string;
-  /** Alternating flag kept from the 2D game so neighbours never look cloned. */
-  alt: number;
   landmark?: Landmark;
 }
 
-type RawBuilding = Omit<Building, 'height' | 'floors' | 'roofColor' | 'alt'>;
+type RawBuilding = Omit<Building, 'height' | 'floors'>;
 
 /* ------------------------------------------------------------------ *
  * Slot placement                                                      *
@@ -250,9 +255,6 @@ const RAW: RawBuilding[] = [
 export const GROUND_H = 2.3;
 export const FLOOR_H = 1.15;
 
-/** Roof palette — muted terracotta / slate / teal, the Infinitown look. */
-const ROOFS = ['#c4655a', '#8d5f52', '#5d6b7f', '#4f7f7a', '#a8664f', '#6d7f8f'];
-
 /** Landmarks stay low and wide; ordinary shops get 2–5 storeys. */
 const LOW_PROFILE =
   /stadium|airport|bus terminal|gas station|car wash|hospital|church|museum|school|city hall|courthouse|train station|concert hall|planetarium|observatory|aquarium|swimming pool|farmers market|ice rink|ferry dock|recycling center|bowling alley/;
@@ -273,23 +275,7 @@ function deriveHeight(b: RawBuilding, rand: () => number): { height: number; flo
 
 export const BUILDINGS: Building[] = (() => {
   const rand = mulberry32(20260727);
-  const list = RAW.map((b, i) => {
-    const { height, floors } = deriveHeight(b, rand);
-    return {
-      ...b,
-      height,
-      floors,
-      roofColor: ROOFS[i % ROOFS.length],
-      alt: 0,
-    } satisfies Building;
-  });
-  // Alternate neighbours so identical rows never repeat.
-  const rows: Record<string, Building[]> = {};
-  for (const b of list) (rows[b.y] ??= []).push(b);
-  for (const key of Object.keys(rows)) {
-    rows[key].sort((a, b) => a.x - b.x).forEach((b, i) => (b.alt = i % 2));
-  }
-  return list;
+  return RAW.map((b) => ({ ...b, ...deriveHeight(b, rand) }) satisfies Building);
 })();
 
 export const BUILDING_BY_ID = new Map(BUILDINGS.map((b) => [b.id, b]));

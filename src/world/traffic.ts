@@ -1,18 +1,22 @@
 /**
- * Traffic — cars, buses and the lights they obey.
+ * Traffic — the vehicles and the lights they obey.
  *
  * The simulation is the one from the 2D prototype, kept because it is
  * *teachable*: cars drive on the right, stop on red, queue behind each other
  * and brake for pedestrians, so "cross at the crosswalk when the light is red
  * for the cars" is a rule the student can actually observe.
  *
- * A note on the roofs. The first version stacked a cabin and a window band
- * whose top faces landed on exactly the same plane, so the two fought for the
- * depth buffer and every roof in the city flickered as the camera moved. Every
- * part of a vehicle now occupies its own depth slice — the glass sits *inside*
- * the cabin, the roof panel *straddles* its top edge — and the only thing that
- * blinks is the thing that is supposed to: the beacons and the indicators,
- * driven by the clock instead of by z-fighting.
+ * The vehicles themselves are Kenney Car Kit models: one merged mesh per
+ * vehicle, sharing the kit's single palette material, so a saloon costs one
+ * draw call and comes with wheels, mirrors, a grille and glass that no amount
+ * of stacked boxes was going to produce. What the models do *not* have is
+ * lamps that can be switched, and those are gameplay — a queue at a red light
+ * with its hazards on is the whole point — so headlights, brake lights,
+ * indicators and beacons are still four small emissive meshes bolted on in the
+ * vehicle's own space, each merged so that a swap costs one material change.
+ *
+ * A car's length is read from its model rather than declared, because the
+ * following distance, the stop line and the wrap-around all measure in tiles.
  */
 
 import {
@@ -20,14 +24,15 @@ import {
   BufferGeometry,
   CylinderGeometry,
   Group,
+  type Material,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { GH, GW, HROADS, INTERSECTIONS, ROAD_OVERRUN, ROAD_W, VROADS, laneOffsets } from './layout';
 import { PALETTE, mat } from '../render/palette';
+import { kitMaterial, localGeometry, model } from '../render/kits';
 import { mulberry32 } from '../core/rng';
 import { CURB } from './city';
 
@@ -45,7 +50,7 @@ export function lightState(time: number, vi: number, hi: number, axis: 'h' | 'v'
   return p < 4.5 ? 'r' : p < 8.3 ? 'g' : 'y';
 }
 
-type VehicleKind = 'car' | 'bus' | 'police' | 'taxi';
+type VehicleKind = 'car' | 'large' | 'police' | 'taxi';
 
 interface Vehicle {
   kind: VehicleKind;
@@ -57,7 +62,6 @@ interface Vehicle {
   pos: number;
   speed: number;
   len: number;
-  color: string;
   hi: number;
   vi: number;
   mesh: Group;
@@ -70,7 +74,29 @@ interface Vehicle {
   stopped: boolean;
 }
 
-const CAR_COLORS = ['#e8635f', '#f0b95c', '#6fa8e0', '#9b7fe0', '#5fbf8a', '#e08a5f', '#8f97a8'];
+/**
+ * Which model plays which part.
+ *
+ * The car kit has no bus, so the heavy vehicles that used to be one yellow box
+ * are a delivery van, a bin lorry, an ambulance and a fire engine — which is
+ * both more honest about a city street and better vocabulary for a class.
+ */
+const MODELS: Record<VehicleKind, string[]> = {
+  car: ['sedan', 'sedan-sports', 'suv', 'suv-luxury', 'hatchback-sports', 'van', 'truck'],
+  large: ['delivery', 'garbage-truck', 'ambulance', 'firetruck'],
+  police: ['police'],
+  taxi: ['taxi'],
+};
+
+/** Vehicles that run a light bar: the kit models have the bar, not the flash. */
+const HAS_BEACONS = new Set(['police', 'ambulance', 'firetruck']);
+
+/**
+ * Kit cars are 1.5 units across; a lane here is a shade under two tiles. 0.63
+ * puts a saloon at 0.95 tiles wide and 1.6 long — the size the old boxes were,
+ * so every following distance in the simulation still means what it meant.
+ */
+const CAR_SCALE = 0.63;
 
 /** Lamp materials shared by every vehicle: swapped, never re-created. */
 const LAMP = {
@@ -87,129 +113,86 @@ interface VehicleBuild {
   beacons: Mesh[];
   indicators: Mesh[];
   brakes: Mesh[];
+  /** Bumper-to-bumper length in tiles, measured off the model. */
+  len: number;
 }
 
-function buildVehicleMesh(kind: VehicleKind, color: string, len: number): VehicleBuild {
+/** One merged mesh per lamp bank, so switching them is one material swap. */
+function lampMesh(geos: BufferGeometry[], material: Material): Mesh {
+  const mesh = new Mesh(mergeGeometries(geos, false)!, material);
+  geos.forEach((g) => g.dispose());
+  return mesh;
+}
+
+/**
+ * A vehicle: the kit model, plus the lamps the model does not have.
+ *
+ * Everything is built in the model's own frame — the kit exports its cars
+ * facing +Z — and the group is turned to face down its lane at spawn time.
+ */
+function buildVehicleMesh(name: string): VehicleBuild {
   const g = new Group();
-  const bus = kind === 'bus';
-  const width = bus ? 1.05 : 0.9;
+  const kitModel = model('cars', name);
+  // `origin` keeps the model centred on its own axle line and drops the wheels
+  // onto y = 0, which is where the road is.
+  const geo = localGeometry(kitModel, 'origin');
+  geo.scale(CAR_SCALE, CAR_SCALE, CAR_SCALE);
+  const body = new Mesh(geo, kitMaterial('cars', { roughness: 0.55, metalness: 0.05 }));
+  body.castShadow = true;
+  g.add(body);
+
+  const len = kitModel.size.z * CAR_SCALE;
+  const halfW = (kitModel.size.x / 2) * CAR_SCALE;
+  const nose = kitModel.max.z * CAR_SCALE;
+  const tailZ = kitModel.min.z * CAR_SCALE;
+  const roofY = (kitModel.max.y - kitModel.min.y) * CAR_SCALE;
+  const lampY = roofY * 0.36;
+
+  const lampGeo = () => new BoxGeometry(0.16, 0.1, 0.07);
+  const heads: BufferGeometry[] = [];
+  const tails: BufferGeometry[] = [];
+  const blinkers: BufferGeometry[] = [];
+  for (const s of [-1, 1]) {
+    heads.push(lampGeo().translate(s * halfW * 0.62, lampY, nose - 0.03));
+    tails.push(lampGeo().translate(s * halfW * 0.62, lampY, tailZ + 0.03));
+    // Indicators sit outboard of the lamps, at both ends.
+    blinkers.push(new BoxGeometry(0.08, 0.09, 0.09).translate(s * halfW * 0.93, lampY, nose - 0.12));
+    blinkers.push(new BoxGeometry(0.08, 0.09, 0.09).translate(s * halfW * 0.93, lampY, tailZ + 0.12));
+  }
+
+  g.add(lampMesh(heads, mat('#fff4d8', { glow: 'head', roughness: 0.2 })));
+  const brake = lampMesh(tails, LAMP.redOff);
+  g.add(brake);
+  const indicator = lampMesh(blinkers, LAMP.amberOff);
+  g.add(indicator);
+
   const beacons: Mesh[] = [];
-  const indicators: Mesh[] = [];
-  const brakes: Mesh[] = [];
-
-  /* ---- body ---- */
-  const bodyGeos: BufferGeometry[] = [];
-  const body = new RoundedBoxGeometry(len, bus ? 0.92 : 0.54, width, 1, 0.12);
-  body.translate(0, bus ? 0.63 : 0.41, 0);
-  bodyGeos.push(body);
-  if (!bus) {
-    // Cabin: 0.60 → 1.00 in y. Nothing else is allowed to end at 1.00.
-    const cabin = new RoundedBoxGeometry(len * 0.52, 0.4, width * 0.88, 1, 0.1);
-    cabin.translate(-len * 0.04, 0.8, 0);
-    bodyGeos.push(cabin);
-  }
-  const bodyMesh = new Mesh(mergeGeometries(bodyGeos, false)!, mat(color));
-  bodyMesh.castShadow = true;
-  g.add(bodyMesh);
-
-  /* ---- roof panel ---- */
-  // Straddles the top edge of the cabin (0.98 → 1.04 against a cabin ending at
-  // 1.00), so the two volumes intersect instead of touching. A painted roof
-  // also breaks up the big flat colour when the camera looks down.
-  const roofY = bus ? 1.09 : 1.01;
-  const roof = new Mesh(
-    new RoundedBoxGeometry(bus ? len * 0.94 : len * 0.44, 0.06, (bus ? width : width * 0.8) * 0.94, 1, 0.03),
-    mat(bus ? '#e8e2d2' : '#f2eee4', { roughness: 0.55 }),
-  );
-  roof.position.set(bus ? 0 : -len * 0.04, roofY, 0);
-  roof.castShadow = true;
-  g.add(roof);
-
-  /* ---- glazing, inset well inside the cabin ---- */
-  const glass: BufferGeometry[] = [];
-  if (bus) {
-    for (let i = 0; i < 6; i++) {
-      const w = new BoxGeometry(len * 0.12, 0.34, width + 0.04);
-      w.translate(-len / 2 + len * 0.13 * (i + 1.05), 0.8, 0);
-      glass.push(w);
-    }
-  } else {
-    // 0.71 → 0.93 in y, 0.24 → 0.68 along x: fully enclosed by the cabin.
-    const side = new BoxGeometry(len * 0.44, 0.22, width * 0.94);
-    side.translate(-len * 0.04, 0.82, 0);
-    glass.push(side);
-    const front = new BoxGeometry(len * 0.06, 0.2, width * 0.72);
-    front.translate(len * 0.22, 0.76, 0);
-    glass.push(front);
-  }
-  const glassMesh = new Mesh(mergeGeometries(glass, false)!, mat(PALETTE.window, { roughness: 0.1 }));
-  g.add(glassMesh);
-
-  /* ---- wheels ---- */
-  const wheelGeos: BufferGeometry[] = [];
-  for (const sx of [-len * 0.31, len * 0.31]) {
-    for (const sz of [-width / 2, width / 2]) {
-      const c = new CylinderGeometry(0.19, 0.19, 0.15, 10);
-      c.rotateX(Math.PI / 2);
-      c.translate(sx, 0.19, sz);
-      wheelGeos.push(c);
-    }
-  }
-  g.add(new Mesh(mergeGeometries(wheelGeos, false)!, mat('#2b2b33')));
-
-  /* ---- lamps ---- */
-  const lampGeo = new BoxGeometry(0.09, 0.13, 0.2);
-  const headY = bus ? 0.55 : 0.42;
-  for (const sz of [-1, 1]) {
-    const head = new Mesh(lampGeo, mat('#fff4d8', { glow: 'head', roughness: 0.2 }));
-    head.position.set(len / 2 - 0.02, headY, sz * width * 0.32);
-    g.add(head);
-
-    const tail = new Mesh(lampGeo, LAMP.redOff);
-    tail.position.set(-len / 2 + 0.02, headY, sz * width * 0.32);
-    g.add(tail);
-    brakes.push(tail);
-
-    // Indicators sit at the outer corners, front and back.
-    for (const sx of [-1, 1]) {
-      const ind = new Mesh(new BoxGeometry(0.07, 0.1, 0.12), LAMP.amberOff);
-      ind.position.set(sx * (len / 2 - 0.04), headY, sz * width * 0.47);
-      g.add(ind);
-      indicators.push(ind);
-    }
-  }
-
-  /* ---- roof furniture ---- */
-  if (kind === 'police') {
-    const bar = new Mesh(new BoxGeometry(0.62, 0.06, 0.28), mat('#2b2b33'));
-    bar.position.set(-len * 0.04, roofY + 0.07, 0);
-    g.add(bar);
-    for (const [sx, off] of [
-      [-1, 0],
-      [1, 1],
+  if (HAS_BEACONS.has(name)) {
+    // A two-lamp bar above the cabin, the halves out of phase with each other.
+    for (const [s, hue] of [
+      [-1, 'red'],
+      [1, 'blue'],
     ] as const) {
-      const lamp = new Mesh(new BoxGeometry(0.26, 0.12, 0.24), off ? LAMP.blueOff : LAMP.redOff);
-      lamp.position.set(-len * 0.04 + sx * 0.17, roofY + 0.15, 0);
-      lamp.userData.hue = off ? 'blue' : 'red';
+      const lamp = new Mesh(
+        new BoxGeometry(0.2, 0.1, 0.2),
+        hue === 'blue' ? LAMP.blueOff : LAMP.redOff,
+      );
+      lamp.position.set(s * 0.16, roofY + 0.05, len * 0.05);
+      lamp.userData.hue = hue;
       g.add(lamp);
       beacons.push(lamp);
     }
-  } else if (kind === 'taxi') {
+  }
+  if (name === 'taxi') {
     const sign = new Mesh(
-      new BoxGeometry(0.42, 0.16, 0.18),
+      new BoxGeometry(0.4, 0.14, 0.18),
       mat('#ffe8ad', { glow: 'sign', roughness: 0.4 }),
     );
-    sign.position.set(-len * 0.04, roofY + 0.11, 0);
+    sign.position.set(0, roofY + 0.05, 0);
     g.add(sign);
-  } else if (bus) {
-    for (const sx of [-0.6, 0.6]) {
-      const hatch = new Mesh(new BoxGeometry(0.34, 0.07, 0.5), mat('#cfd4dc'));
-      hatch.position.set(sx, roofY + 0.05, 0);
-      g.add(hatch);
-    }
   }
 
-  return { group: g, beacons, indicators, brakes };
+  return { group: g, beacons, indicators: [indicator], brakes: [brake], len };
 }
 
 export class Traffic {
@@ -230,16 +213,8 @@ export class Traffic {
       vi: number,
       span: number,
     ): void => {
-      const len = kind === 'bus' ? 2.8 : 1.6;
-      const color =
-        kind === 'bus'
-          ? '#f0b93f'
-          : kind === 'police'
-            ? '#2f4f8f'
-            : kind === 'taxi'
-              ? '#f0cf40'
-              : CAR_COLORS[Math.floor(rand() * CAR_COLORS.length)];
-      const build = buildVehicleMesh(kind, color, len);
+      const pool = MODELS[kind];
+      const build = buildVehicleMesh(pool[Math.floor(rand() * pool.length)]);
       this.group.add(build.group);
       this.vehicles.push({
         kind,
@@ -247,9 +222,8 @@ export class Traffic {
         lane,
         dir,
         pos: rand() * span,
-        speed: (kind === 'bus' ? 1.7 : 2.0) + rand() * 1.3,
-        len,
-        color,
+        speed: (kind === 'large' ? 1.7 : 2.0) + rand() * 1.3,
+        len: build.len,
         hi,
         vi,
         mesh: build.group,
@@ -263,7 +237,7 @@ export class Traffic {
     HROADS.forEach((r, hi) => {
       for (let k = 0; k < 5; k++) {
         const east = k % 2 === 0;
-        const kind: VehicleKind = k === 3 ? 'bus' : k === 4 && hi % 2 === 0 ? 'taxi' : 'car';
+        const kind: VehicleKind = k === 3 ? 'large' : k === 4 && hi % 2 === 0 ? 'taxi' : 'car';
         spawn('h', r.rows[0] + (east ? laneOffsets[1] : laneOffsets[0]), east ? 1 : -1, kind, hi, -1, GW);
       }
     });
@@ -272,7 +246,7 @@ export class Traffic {
       for (let k = 0; k < 4; k++) {
         const south = k % 2 === 0;
         const kind: VehicleKind =
-          vi === 1 && k === 2 ? 'bus' : vi === 2 && k === 3 ? 'police' : 'car';
+          vi === 1 && k === 2 ? 'large' : vi === 2 && k === 3 ? 'police' : 'car';
         spawn('v', r.cols[0] + (south ? laneOffsets[0] : laneOffsets[1]), south ? 1 : -1, kind, -1, vi, GH);
       }
     });
@@ -390,12 +364,14 @@ export class Traffic {
         if (lamp.material !== next) lamp.material = next;
       }
 
+      // The kit exports its cars nose-first along +Z, so a vehicle heading east
+      // is turned a quarter turn and one heading south is left alone.
       if (v.axis === 'h') {
         v.mesh.position.set(v.pos, 0, v.lane);
-        v.mesh.rotation.y = v.dir > 0 ? 0 : Math.PI;
+        v.mesh.rotation.y = v.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
       } else {
         v.mesh.position.set(v.lane, 0, v.pos);
-        v.mesh.rotation.y = v.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+        v.mesh.rotation.y = v.dir > 0 ? 0 : Math.PI;
       }
     }
 

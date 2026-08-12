@@ -11,6 +11,8 @@ import './ui/styles.css';
 import { Stage, type Quality } from './render/stage';
 import { City, CURB } from './world/city';
 import { Traffic } from './world/traffic';
+import { loadKits } from './render/kits';
+import { KIT_REQUESTS } from './world/kit';
 import { Player } from './entities/player';
 import { NpcManager } from './entities/npcs';
 import { PARKS } from './world/layout';
@@ -67,20 +69,25 @@ async function boot(): Promise<void> {
   let npcManager!: NpcManager;
   const player = new Player();
 
-  await step(15, () => {
+  // The models come first and take the longest, so the bar follows the download
+  // itself rather than guessing at it.
+  await loadKits(KIT_REQUESTS, (fraction) => {
+    fill.style.width = `${Math.round(fraction * 55)}%`;
+  });
+  await step(70, () => {
     city = new City();
     stage.scene.add(city.group);
   });
-  await step(45, () => {
+  await step(80, () => {
     traffic = new Traffic();
     stage.scene.add(traffic.group);
   });
-  await step(70, () => {
+  await step(88, () => {
     npcManager = new NpcManager();
     stage.scene.add(npcManager.group);
     stage.scene.add(player.group);
   });
-  await step(90, () => {
+  await step(94, () => {
     fillVocabulary();
   });
 
